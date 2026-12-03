@@ -50,6 +50,10 @@ public class LineManager : MonoBehaviour
     [SerializeField]
     private float startSelectDistance = 0.6f;
 
+    [Tooltip("始点にできる範囲（startSelectDistance）に掛ける倍率。大きいほど、基本線から離れたところをクリックしても引き始められる")]
+    [SerializeField]
+    private float startSelectRangeScale = 2f;
+
     [SerializeField]
     private float minLineLength = 0.1f;
 
@@ -234,6 +238,9 @@ public class LineManager : MonoBehaviour
 
     private readonly List<Vector2> startBlockedZones = new List<Vector2>();
     private float startBlockedUntil;
+    private Vector2 startBlockedPos;   // 始点を置けなかった（×を出した）ときのマウス位置
+
+    private float StartSelectRadius => startSelectDistance * Mathf.Max(1f, startSelectRangeScale);
 
     private readonly Dictionary<BasicLine, Color> basicOriginalColors =
         new Dictionary<BasicLine, Color>();
@@ -336,6 +343,12 @@ public class LineManager : MonoBehaviour
         UpdateCursor();
     }
 
+    // ウィンドウに戻ったとき、OS 側でカーソルが戻っていることがあるので、現在の状態を描き直す
+    private void OnApplicationFocus(bool focus)
+    {
+        if (focus) cursorState = CursorState.None;
+    }
+
     private void OnDisable()
     {
         Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
@@ -347,9 +360,15 @@ public class LineManager : MonoBehaviour
     {
         CursorState state;
 
-        if (Time.unscaledTime < startBlockedUntil)
+        // 始点を置けなかった(禁止ルール3,5): 1秒だけ×。ただしマウスをその場から離したら、すぐ通常の判定に戻す
+        //（以前は 1 秒たつまで、引ける場所に動かしても×のままだった）
+        bool blockedFlash =
+            !isDrawing &&
+            Time.unscaledTime < startBlockedUntil &&
+            Vector2.Distance(GetMouseWorldPosition(), startBlockedPos) < startSelectDistance * 0.5f;
+
+        if (blockedFlash)
         {
-            // 始点を置けなかった(禁止ルール3,5): 1秒だけ×
             state = CursorState.Forbidden;
         }
         else if (isDrawing)
@@ -370,7 +389,7 @@ public class LineManager : MonoBehaviour
         else
         {
             Vector2 mouse = GetMouseWorldPosition();
-            BasicLine near = GetNearestBasicLine(mouse, startSelectDistance);
+            BasicLine near = GetNearestBasicLine(mouse, StartSelectRadius);
 
             bool canStart =
                 near != null && !IsInForbiddenZone(near.GetClosestPoint(mouse));
@@ -533,7 +552,7 @@ public class LineManager : MonoBehaviour
     {
         Vector2 mousePosition = GetMouseWorldPosition();
 
-        BasicLine line = GetNearestBasicLine(mousePosition, startSelectDistance);
+        BasicLine line = GetNearestBasicLine(mousePosition, StartSelectRadius);
 
         if (line == null)
         {
@@ -548,6 +567,7 @@ public class LineManager : MonoBehaviour
             startBlockedZones.Clear();
             startBlockedByFrame = true;
             startBlockedUntil = Time.unscaledTime + startBlockedFlashSeconds;
+            startBlockedPos = mousePosition;
             return;
         }
 
@@ -561,6 +581,7 @@ public class LineManager : MonoBehaviour
             startBlockedByFrame = false;
             CollectZoneCenters(line.GetClosestPoint(mousePosition), startBlockedZones);
             startBlockedUntil = Time.unscaledTime + startBlockedFlashSeconds;
+            startBlockedPos = mousePosition;
             return;
         }
 
