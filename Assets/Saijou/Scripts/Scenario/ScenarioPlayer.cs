@@ -59,7 +59,7 @@ public class ScenarioPlayer : MonoBehaviour
     {
         // CSVを読み込む
         loader.Load();
-
+        loader.SetStory(SceneFlow.StageIndex);
         int firstId = startId;
 
         // 他のシーンから戻ってきた場合は、保存してあるCSVと位置から再開する

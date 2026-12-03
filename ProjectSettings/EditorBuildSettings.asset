@@ -29,9 +29,6 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Saijou/Scene/ScenarioScene.unity
     guid: 10f8f4184cc285c4685bd717c361a9d6
-  - enabled: 0
-    path: Assets/Saijou/Scene/LogicScene1.unity
-    guid: 3971e44fd4cca214eae5845bbd8b2f21
   - enabled: 1
     path: Assets/Takahashi/Scene/LogicScene1.unity
     guid: 1878921b00d94004f99e5d2e61f7b4f7
@@ -47,6 +44,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Takahashi/Scene/LogicScene5.unity
     guid: 2958b721a83c049428790e78b0ed6cfb
+  - enabled: 1
+    path: Assets/Okamoto/Scene/RushScene1.unity
+    guid: bdfb5b0e93ba6ff4d8c00faa43b83260
+  - enabled: 1
+    path: Assets/Okamoto/Scene/RushScene2.unity
+    guid: 486f0541737f54d4492e944f9539deb9
+  - enabled: 1
+    path: Assets/Okamoto/Scene/RushScene3.unity
+    guid: ceb0c9a598b5d264bbbb3eb3115efcd8
+  - enabled: 1
+    path: Assets/Okamoto/Scene/RushScene4.unity
+    guid: 44dae9deb7f860e4c865a69e7aa736b7
   m_configObjects:
     com.unity.addressableassets: {fileID: 11400000, guid: a961426425e82ed4cbd682250e0a1563, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}

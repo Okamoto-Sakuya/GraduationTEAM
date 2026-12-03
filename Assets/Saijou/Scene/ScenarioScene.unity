@@ -3950,6 +3950,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ScenarioCsvLoader
   csvFiles:
   - {fileID: 4900000, guid: edb1eb4634e15b645998f8aaf9a2fb74, type: 3}
+  - {fileID: 4900000, guid: 31a4a6100b5ac2b4bba593d9a8a6f671, type: 3}
+  - {fileID: 4900000, guid: 4430206ebafd56443be35bdd236b4407, type: 3}
+  - {fileID: 4900000, guid: 3c9a175410be5fa4d895e3ac4de37304, type: 3}
+  - {fileID: 4900000, guid: 2271339d2d876264591bdc9135147e70, type: 3}
+  - {fileID: 4900000, guid: 14acc5ab58947794e934f45df2961926, type: 3}
+  - {fileID: 4900000, guid: f8784bed9f029834280f10b3767bc383, type: 3}
+  - {fileID: 4900000, guid: a6175328a73e9e84db26237a83bf39b6, type: 3}
+  - {fileID: 4900000, guid: 1b6384b8690996146bc3bbda022c7bc4, type: 3}
 --- !u!114 &1877853664
 MonoBehaviour:
   m_ObjectHideFlags: 0

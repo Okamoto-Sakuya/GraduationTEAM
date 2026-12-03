@@ -20,9 +20,12 @@ public static class SceneFlow
     public static string NextScene =>
         string.IsNullOrEmpty(OverrideNextScene) ? DefaultNextScene : OverrideNextScene;
 
+    public static int StageIndex { get; private set; }
     // セレクト画面から呼ぶ：ScenarioSceneを挟んで遷移
     public static void LoadViaScenario(string defaultNextScene, int stageIndex)
     {
+        StageIndex = stageIndex;   // これが無いと常に0
+
         DefaultNextScene = defaultNextScene;
         OverrideNextScene = null; // 前回のCSV指定を必ずリセット
         SelectedStage = stageIndex;
