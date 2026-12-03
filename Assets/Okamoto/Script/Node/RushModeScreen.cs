@@ -278,6 +278,7 @@ public class RushModeScreen : MonoBehaviour
     }
 
     [Header("造線の操作")]
+    public float snapRadiusScale = 2f;                   // 基本線をクリックできる距離・終点判定の距離に掛ける倍率（大きいほど線にぴったり合わせなくても引ける）
     public float snapRadius = 22f;                       // 基本線をクリックできる距離（px）。終点判定の伸ばし分にも使用
     public float forbiddenRadius = 45f;                  // 既存の造線の両端からこの距離（px）以内では新しい造線を始められない
     public float minLineLength = 30f;                    // 造線の最短長（px）。これより短いと確定できない
@@ -331,6 +332,7 @@ public class RushModeScreen : MonoBehaviour
         public string name;
         public Limb target;
         public bool alive = true;
+        public bool fading;             // 消える基本線だが、造線を渡っているノードがここへ向かっているので、薄く残している状態
         public bool spawnable = true;   // false = ノードの出現元にしない（円弧用）
         public BasicLine next;          // 終点まで来たら合流する線（null なら回収点）
         public float nextDist;          // 合流先の線上の位置
@@ -1375,6 +1377,8 @@ public class RushModeScreen : MonoBehaviour
     }
 
     /// <summary>CSV のグループからランダムに選んで 1 回出現（同時出現は 2 個）</summary>
+    float SnapR => snapRadius * Mathf.Max(1f, snapRadiusScale);
+
     void SpawnRush()
     {
         var leftLines = new List<int>();
@@ -1453,7 +1457,7 @@ public class RushModeScreen : MonoBehaviour
     void TryBeginDraw(Vector2 p)
     {
         BasicLine best = null;
-        float bestD = snapRadius, bestAlong = 0f;
+        float bestD = SnapR, bestAlong = 0f;
         Vector2 bestPt = Vector2.zero;
         foreach (var l in lines)
         {
@@ -1509,14 +1513,14 @@ public class RushModeScreen : MonoBehaviour
 
         // 終点：始点の線以外で一番近い基本線（同じ点に複数の線が集まる所でも別の線を選べるように）
         BasicLine best = null;
-        float bestD = snapRadius, bestAlong = 0f;
+        float bestD = SnapR, bestAlong = 0f;
         Vector2 bestPt = mouse;
         bool nearStartLine = false;
         foreach (var l in lines)
         {
             if (!l.alive) continue;
             float d = l.Closest(mouse, out var pt, out var along);
-            if (d > snapRadius) continue;
+            if (d > SnapR) continue;
             if (l == drawStartLine) { nearStartLine = true; continue; }
             if (d <= bestD) { bestD = d; best = l; bestPt = pt; bestAlong = along; }
         }
@@ -1608,7 +1612,7 @@ public class RushModeScreen : MonoBehaviour
         if (len < 1f) { e.end = s; e.reason = ""; return e; }
 
         Vector2 n = dir / len;
-        float reach = len + snapRadius;
+        float reach = len + SnapR;
         Vector2 far = s + n * reach;
         const float ignoreNearStart = 6f;
 
@@ -1845,7 +1849,7 @@ public class RushModeScreen : MonoBehaviour
             d.forbiddenGroup.SetActive(showForbidden);
         }
         foreach (var m in moving)
-            m.node.SetAlpha(m.onDrawn != null ? AlphaOf(m.onDrawn) : 1f);
+            m.node.SetAlpha(m.onDrawn != null ? AlphaOf(m.onDrawn) : (m.line.fading ? vanishAlpha : 1f));
 
         if (!drawing) UpdateGaugeUI(0f);
     }
@@ -2100,10 +2104,21 @@ public class RushModeScreen : MonoBehaviour
     void UpdateMoving(float dt)
     {
         if (vanishMode == VanishMode.Seconds) TickDrawnLifetimes(dt);
+        UpdateFadingLines();
 
         for (int i = moving.Count - 1; i >= 0; i--)
         {
             var m = moving[i];
+
+            // 完全に消えた基本線の上にいるノードは消す（薄く残っている間（fading）は、ノードはそのまま進む）
+            if (m.onDrawn == null && !m.line.alive && !m.line.fading)
+            {
+                spawnLog?.SetResult(m.record, "消滅（基本線が消滅）");
+                Destroy(m.node.gameObject);
+                moving.RemoveAt(i);
+                continue;
+            }
+
             m.node.TickGauge(dt, m.status != null ? m.status.value : gaugePerSecond);   // 停止中もゲージは進む（速さは nodestatus の value）
             m.elapsed += dt;
 
@@ -2162,7 +2177,7 @@ public class RushModeScreen : MonoBehaviour
                 if (m.line.next != null)
                 {
                     var cur = m.line;
-                    if (!cur.next.alive)
+                    if (!cur.next.alive && !cur.next.fading)
                     {
                         // 合流先が消えている → 消滅（スコア・ダメージなし）
                         spawnLog?.SetResult(m.record, "消滅（合流先の線なし）");
@@ -2481,11 +2496,40 @@ public class RushModeScreen : MonoBehaviour
         }
     }
 
+    /// <summary>この基本線の上にノードがいる、または造線を渡っていて行き先がこの基本線のノードがいるか</summary>
+    bool IsAwaited(BasicLine l)
+    {
+        foreach (var m in moving)
+        {
+            if (m.onDrawn == null) { if (m.line == l) return true; continue; }
+            if ((m.fromA ? m.onDrawn.lineB : m.onDrawn.lineA) == l) return true;
+        }
+        return false;
+    }
+
+    /// <summary>薄く残している消える基本線を、ノードが渡り終えたら完全に消す</summary>
+    void UpdateFadingLines()
+    {
+        foreach (var l in lines)
+        {
+            if (!l.fading || IsAwaited(l)) continue;
+            l.fading = false;
+            foreach (var v in l.visuals) if (v != null) v.gameObject.SetActive(false);
+        }
+    }
+
     void KillLine(BasicLine l)
     {
         if (!l.alive) return;
-        l.alive = false;
-        foreach (var v in l.visuals) v.gameObject.SetActive(false);
+        l.alive = false;   // 以後、ノードの出現・造線の接続・乗り換えには使われない
+        if (IsAwaited(l))
+        {
+            // 線の上にいるノード・造線を渡ってこの線へ向かうノードがいる → すぐには消さず、造線が消えるときと同じように
+            // 線もノードも薄くして、ノードが進み終えたら完全に消す（UpdateFadingLines）
+            l.fading = true;
+            foreach (var v in l.visuals) { if (v == null) continue; var c = v.color; c.a = vanishAlpha; v.color = c; }
+        }
+        else foreach (var v in l.visuals) v.gameObject.SetActive(false);
         // 繋がっていた造線も消滅
         for (int i = drawnLines.Count - 1; i >= 0; i--)
         {

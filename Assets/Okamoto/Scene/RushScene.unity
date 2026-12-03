@@ -3279,6 +3279,7 @@ MonoBehaviour:
   lineSelectDistance: 0.25
   endReachTolerance: 0.3
   startSelectDistance: 0.6
+  startSelectRangeScale: 2
   minLineLength: 0.1
   basicLineCrossSamples: 30
   lineMaterial: {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}
@@ -3573,7 +3574,7 @@ MonoBehaviour:
   spawnLogFolder: SpawnLogs
   resultScreen: {fileID: 0}
   uiFont: {fileID: 0}
-  rushSeconds: 60
+  rushSeconds: 100000
   firstSpawnDelay: 1
   spawnJitter: 0.15
   logGroupChange: 1
@@ -3605,7 +3606,7 @@ MonoBehaviour:
   rushSideCsvName: rush_sidespawn_master.csv
   rushLineCsvName: rush_linespawn_master.csv
   rushStageCsv: {fileID: 4900000, guid: 003050384a11d1a49b392ea0d1069ec9, type: 3}
-  rushNodeGroupCsv: {fileID: 4900000, guid: dd779ac1597568d42b39b6621254b220, type: 3}
+  rushNodeGroupCsv: {fileID: 4900000, guid: eb03a5dd76df2bc4c8c079dc7cce7ac3, type: 3}
   rushSideCsv: {fileID: 4900000, guid: 2c4370efbca8a6b47be7ee36c9e2f3f7, type: 3}
   rushLineCsv: {fileID: 4900000, guid: ec06557b45e8987469d5df10b30b7967, type: 3}
   hpLeftArm: 25
@@ -3680,6 +3681,7 @@ MonoBehaviour:
   dangerStartScale: 2.2
   previewDanger: 0
   settingsVersion: 1
+  snapRadiusScale: 2
   snapRadius: 22
   forbiddenRadius: 45
   minLineLength: 30
