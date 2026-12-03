@@ -28,6 +28,8 @@ public class SelectButtonManager : MonoBehaviour
 
     private bool isTransitioning;
 
+    [Header("CSV Offset (csvFilesの中でrushが始まる番号)")]
+    [SerializeField] private int rushCsvOffset = 5;
     private void Awake()
     {
         motherButton.onClick.AddListener(() =>
@@ -38,10 +40,10 @@ public class SelectButtonManager : MonoBehaviour
         motherBackButton.onClick.AddListener(() => ChangePanel(motherPanel, selectPanel));
         daughterBackButton.onClick.AddListener(() => ChangePanel(daughterPanel, selectPanel));
 
-        // ステージボタン：母 → ScenarioScene → RushScene（CSV指定があればそちら優先）
+        // ステージボタン：母 → ScenarioScene → RushScene
         for (int i = 0; i < motherStageButtons.Length; i++)
         {
-            int stageIndex = i; // クロージャ対策
+            int stageIndex = i + rushCsvOffset; // クロージャ対策 + CSVの開始位置
             motherStageButtons[i].onClick.AddListener(() => LoadScenario(rushSceneName, stageIndex));
         }
 
@@ -96,6 +98,7 @@ public class SelectButtonManager : MonoBehaviour
         if (isTransitioning) return; // 連打防止
         isTransitioning = true;
 
+        Debug.Log($"[Select] next={defaultNextScene}, stageIndex={stageIndex}");
         SceneFlow.LoadViaScenario(defaultNextScene, stageIndex);
     }
 
