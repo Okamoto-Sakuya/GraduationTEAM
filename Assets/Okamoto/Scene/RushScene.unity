@@ -3503,7 +3503,7 @@ MonoBehaviour:
   circleCenter: {x: 0, y: 20}
   circleRadius: 285
   armAngle: 48.01277
-  legAngle: -67
+  legAngle: -49.216858
   arcSegments: 96
   backgroundSprite: {fileID: 21300000, guid: a40467f712639a34bb9738f5e0303cad, type: 3}
   armSprite: {fileID: 0}
@@ -3681,6 +3681,7 @@ MonoBehaviour:
   dangerStartScale: 2.2
   previewDanger: 0
   settingsVersion: 1
+  gaugePreviewBlinkSpeed: 1
   snapRadiusScale: 2
   snapRadius: 22
   forbiddenRadius: 45

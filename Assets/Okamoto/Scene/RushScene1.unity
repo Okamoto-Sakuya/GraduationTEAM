@@ -3739,6 +3739,7 @@ MonoBehaviour:
   dangerStartScale: 2.2
   previewDanger: 0
   settingsVersion: 1
+  gaugePreviewBlinkSpeed: 0.5
   snapRadiusScale: 2
   snapRadius: 22
   forbiddenRadius: 45
@@ -3746,7 +3747,7 @@ MonoBehaviour:
   endPointMode: 0
   forbidCenter: 1
   centerForbiddenRate: 0.98
-  unplaceableColor: {r: 0.55, g: 0.55, b: 0.55, a: 1}
+  unplaceableColor: {r: 0.3638814, g: 0.34475556, b: 0.34475556, a: 1}
   violationColor: {r: 1, g: 0.2, b: 0.2, a: 1}
   violationBlinkSpeed: 4
   centerZoneAlpha: 0.42

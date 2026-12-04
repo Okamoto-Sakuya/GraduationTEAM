@@ -278,6 +278,7 @@ public class RushModeScreen : MonoBehaviour
     }
 
     [Header("造線の操作")]
+    public float gaugePreviewBlinkSpeed = 2f;            // 造線ゲージの「これから減る分」が白?黒に変わる速さ（往復/秒）
     public float snapRadiusScale = 2f;                   // 基本線をクリックできる距離・終点判定の距離に掛ける倍率（大きいほど線にぴったり合わせなくても引ける）
     public float snapRadius = 22f;                       // 基本線をクリックできる距離（px）。終点判定の伸ばし分にも使用
     public float forbiddenRadius = 45f;                  // 既存の造線の両端からこの距離（px）以内では新しい造線を始められない
@@ -1253,7 +1254,7 @@ public class RushModeScreen : MonoBehaviour
             gaugeBorder = UIShapes.CreateImage(uiLayer, "GaugeBorder", barPos, barSize + new Vector2(8, 8), UIShapes.White, new Color(0.35f, 0.65f, 0.9f));
             UIShapes.CreateImage(uiLayer, "GaugeBg", barPos, barSize, UIShapes.White, new Color(0.08f, 0.1f, 0.14f));
         }
-        gaugePreviewFill = CreateFill("GaugePreview", barPos, barSize, new Color(1f, 0.6f, 0.2f), Image.OriginHorizontal.Left);
+        gaugePreviewFill = CreateFill("GaugePreview", barPos, barSize, Color.white, Image.OriginHorizontal.Left);   // 色は TickGaugePreviewColor で白?黒
         gaugeFill = CreateFill("GaugeFill", barPos, barSize, Color.white, Image.OriginHorizontal.Left);
         if (lineGaugeFillSprite != null) gaugeFill.sprite = lineGaugeFillSprite;
         gaugeLostFill = CreateFill("GaugeLost", barPos, barSize, new Color(0.45f, 0.05f, 0.05f), Image.OriginHorizontal.Right);
@@ -1839,6 +1840,7 @@ public class RushModeScreen : MonoBehaviour
 
     void UpdateDrawnVisuals()
     {
+        TickGaugePreviewColor();
         bool showForbidden = CurrentPhase == Phase.Route;
         foreach (var d in drawnLines)
         {
@@ -2609,6 +2611,14 @@ public class RushModeScreen : MonoBehaviour
     {
         foreach (var b in hardnessButtons) b.interactable = on;
         if (executeButton != null) executeButton.interactable = on;
+    }
+
+    /// <summary>線を引いている間、ゲージの「これから減る分」を白と黒でなめらかに行き来させる（引ききって確定すると、その分が減って消える）</summary>
+    void TickGaugePreviewColor()
+    {
+        if (gaugePreviewFill == null) return;
+        float k = Mathf.PingPong(Time.unscaledTime * Mathf.Max(0.1f, gaugePreviewBlinkSpeed) * 2f, 1f);
+        gaugePreviewFill.color = Color.Lerp(Color.white, Color.black, k);
     }
 
     void UpdateGaugeUI(float previewCost)
