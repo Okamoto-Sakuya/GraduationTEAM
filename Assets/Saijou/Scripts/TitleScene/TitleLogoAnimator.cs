@@ -5,9 +5,7 @@ using UnityEngine.Events;
 
 /// タイトル演出
 ///   1. 中央の文字(紅)がふわっと出る
-///   2. 左(東方)と右(魔郷)が中央から左右に広がって出る
-///   3. サブタイトルが出る
-///   4. キャラクターが下から出る
+///   2. キャラクターが下から出る
 /// 各パーツに CanvasGroup を付けて、下のフィールドに入れるだけ。
 public class TitleLogoAnimator : MonoBehaviour
 {
@@ -26,9 +24,6 @@ public class TitleLogoAnimator : MonoBehaviour
 
     [Header("パーツ(delay / duration は Inspector で調整)")]
     [SerializeField] Part center = new Part { delay = 0.0f, duration = 0.8f, scaleFrom = 0.95f };                     // 真ん中
-    [SerializeField] Part left = new Part { delay = 0.6f, duration = 1.0f, slideFrom = new Vector2(60f, 0f) };        // 左
-    [SerializeField] Part right = new Part { delay = 0.6f, duration = 1.0f, slideFrom = new Vector2(-60f, 0f) };    　// 右
-    [SerializeField] Part subtitle = new Part { delay = 1.6f, duration = 0.8f };                                      // サブタイトル
     [SerializeField] Part character = new Part { delay = 2.0f, duration = 1.2f, slideFrom = new Vector2(0f, -40f) };  // キャラクター
 
     [SerializeField] bool playOnStart = true;
@@ -38,7 +33,7 @@ public class TitleLogoAnimator : MonoBehaviour
 
     void Awake()
     {
-        parts = new[] { center, left, right, subtitle, character };
+        parts = new[] { center, character };
         foreach (var p in parts)
         {
             if (p.target == null) continue;
