@@ -83,6 +83,11 @@ public class RushModeScreen : MonoBehaviour
     public Sprite armSprite;                             // 腕の回収点（今は ▼）
     public Sprite legSprite;                             // 足の回収点（今は ▲）
     public Vector2 limbIconSize = new Vector2(78, 78);   // 回収点の画像サイズ（px）
+    public Sprite limbGaugeSprite;                       // 回収点の白い枠＝体力（ダメージで上から減る）。空欄なら八角形の枠
+    public Sprite limbSwirlSprite;                       // 回収点の真ん中の渦（回転する）。空欄なら仮の渦
+    public float swirlSpeed = 40f;                       // 渦の回転速度（度/秒。マイナスで逆回転）
+    public string[] limbLabelTexts = { "右腕", "左腕", "右脚", "左脚" };   // 縦書きの部位名（画面の 左上・右上・左下・右下 の順）
+    public Vector2 limbLabelOffset = new Vector2(73f, 100f);               // 部位名の位置（回収点から x = 内側へ / y = 円の中心の高さへ）
     public Sprite hpBarFrameSprite;                      // 部位の体力ゲージの枠
     public Sprite hpBarFillSprite;                       // 部位の体力ゲージの中身（入れると緑→赤の色変化はしない）
     public Sprite nodeGoodSprite;                        // 良性ノード本体（今は青い丸）
@@ -150,9 +155,10 @@ public class RushModeScreen : MonoBehaviour
     [Header("四肢が欠損したときのズーム演出（ゲームを止めて欠損した部位へ寄る）")]
     public bool limbLostZoom = true;                     // true = 部位が欠損したら、ゲームを一時停止してその場所にカメラが寄る
     public float limbLostZoomScale = 2.2f;               // 寄る倍率
-    public float limbLostZoomInSeconds = 0.6f;           // 寄るのにかける秒数
+    public float limbLostZoomInSeconds = 0.6f;           // ズームイン（寄る）にかける秒数
     public float limbLostHoldSeconds = 2f;               // 寄ったまま映しておく秒数（この間も彼岸花の演出は動く）
-    public float limbLostZoomOutSeconds = 0.6f;          // 戻るのにかける秒数
+    public float limbLostZoomOutSeconds = 0.6f;          // ズームアウト（戻る）にかける秒数
+    public float limbLostLastHoldSeconds = 2f;           // 最後の部位が欠損したとき、寄ったまま映しておく秒数（そのあとリザルトへ）
 
     public Color spawnLogColor = new Color(0.43f, 0.91f, 1f);   // [出現] ログの文字色（Console のリッチテキスト）
     public float levelTransitionSeconds = 3f;            // レベルが変わるとき、速度・出現間隔を一気に変えず、この秒数かけて変える（ステージ表に transition 列があればそちらを優先）
@@ -248,12 +254,14 @@ public class RushModeScreen : MonoBehaviour
     public int rankScoreB = 30000;
     public int rankScoreC = 15000;
 
-    [Header("危険演出（画面の外周から内側へ赤くなる）")]
+    [Header("危険演出（ダメージで一瞬赤く／欠損すると外周から中心へ徐々に赤くなる）")]
     public Color dangerColor = new Color(0.85f, 0f, 0f, 0.85f); // 赤さの色。α が最大時の濃さ
-    [Range(0f, 1f)] public float lostLimbDanger = 0.25f;       // 部位が1か所欠損するごとに加算される赤さ（SAN分と合計、最大1）
-    [Range(0f, 1f)] public float damageFlash = 0.35f;          // ダメージを受けた瞬間に一時的に強まる量（欠損時はこの2倍）
-    public float dangerFadeSpeed = 1.5f;                       // 赤さが目標値へ追従する速さ（/秒）
-    public float flashDecay = 2f;                              // 一時的な強まりが引く速さ（/秒）
+    [Range(0f, 1f)] public float lostLimbDanger = 0.25f;       // 部位が1か所欠損するごとに加算される赤さ（徐々に増えて残る。最大1）
+    [Range(0f, 1f)] public float damageFlash = 0.35f;          // ダメージを受けた瞬間だけ強まる赤さ（すぐ引く。欠損時はこの2倍）
+    public bool lostLimbRed = true;                            // false = 欠損しても画面は赤くならない（ダメージの一瞬の赤だけ）
+    public bool damageFlashRed = true;                         // false = ダメージを受けても画面は赤くならない
+    public float lostRedSeconds = 3f;                          // 欠損の赤さが 0 → 最大まで広がるのにかかる秒数（大きいほどゆっくり）
+    public float flashSeconds = 0.5f;                          // ダメージの赤さが引くまでの秒数
     [Range(1f, 4f)] public float dangerStartScale = 2.2f;      // 赤さ0のときの赤枠の大きさ（画面比）
     [Range(0f, 1f)] public float previewDanger = 0f;           // 非再生中のプレビュー用。見た目の確認・調整に使う
 
@@ -286,6 +294,7 @@ public class RushModeScreen : MonoBehaviour
     public float live2dTextureScale = 1.5f;              // 画質（表示サイズに対する倍率。上げるほどきれい・重い）
 
 
+    public float gaugeDrainSeconds = 0.6f;               // 造線を確定してゲージが減るとき、ぐいーんと減りきるまでの秒数（0 = 即座に減る）
     public float gaugePreviewBlinkSpeed = 2f;            // 造線ゲージの「これから減る分」が白?黒に変わる速さ（往復/秒）
     public float snapRadiusScale = 2f;                   // 基本線をクリックできる距離・終点判定の距離に掛ける倍率（大きいほど線にぴったり合わせなくても引ける）
     public float snapRadius = 22f;                       // 基本線をクリックできる距離（px）。終点判定の伸ばし分にも使用
@@ -331,6 +340,8 @@ public class RushModeScreen : MonoBehaviour
         public float maxHp;          // この部位の最大体力（playerstatus）
         public RectTransform root;
         public Image hpFill;
+        public Image gauge;          // 回収点の白い枠（体力で欠ける）
+        public RectTransform swirl;  // 回収点の真ん中の渦（回転）
         public BasicLine overflow;   // 欠損後、ここに届いたノードが流れる先（円弧）
         public Image limbImage;      // 彼岸花演出：人体図に重ねた手足の切り抜き
         public RectTransform bloomLayer;   // 彼岸花演出：花・脈・火の粉の入れ物
@@ -536,6 +547,7 @@ public class RushModeScreen : MonoBehaviour
 
     LogicSpawnLog spawnLog;   // 出現ログ（再生中のみ）
     float san, currentMaxLineGauge, lineGauge, timeLeft;
+    float gaugeTrail = -1f, gaugeTrailVel, gaugePreviewCostNow;   // ゲージの「減っていく途中の分」（ぐいーん演出用）
     readonly int[] goodCollected = new int[4];   // 取得した良性ノードの数（Lv1?4）… リザルト用
     readonly int[] badCollected = new int[4];    // 取得した悪性ノードの数（Lv1?4）
     int problemIndex;                            // 出現ログの「問題」列。ラッシュではレベルの番号を入れる
@@ -627,6 +639,10 @@ public class RushModeScreen : MonoBehaviour
             return;
         }
 
+        // 回収点の渦を回す
+        foreach (var l in limbs)
+            if (l.swirl != null) l.swirl.Rotate(0f, 0f, -swirlSpeed * Time.deltaTime);
+
         // デバッグ：O キーで即クリア（クリア記録の確認用）
         if (debugKeys && DebugClearPressed() &&
             CurrentPhase != Phase.GameOver && CurrentPhase != Phase.Clear)
@@ -646,6 +662,9 @@ public class RushModeScreen : MonoBehaviour
             GameOver();
             return;
         }
+
+        // 安全装置：全部位が欠損しているのにズームが動いていなければ、リザルトへ
+        if (gameOverPending && !zoomRunning && CurrentPhase != Phase.GameOver) { gameOverPending = false; GameOver(); }
 
         if (CurrentPhase == Phase.Route && !freeze) HandleDrawingInput();
         else if (drawing) CancelDrawing();
@@ -1094,6 +1113,8 @@ public class RushModeScreen : MonoBehaviour
         var limb = new Limb { name = name, label = LimbLabel(name), pos = pos, isArm = isArm, hp = maxHp, maxHp = maxHp };
         limb.root = UIShapes.CreateRect(limbLayer, name, pos, new Vector2(80, 80));
 
+        // 回収点：花（armSprite / legSprite があればその画像）→ 白い枠＝体力 → 真ん中の渦（回転）
+        float s = Mathf.Max(limbIconSize.x, limbIconSize.y);
         Sprite icon = isArm ? armSprite : legSprite;
         if (icon != null)
         {
@@ -1102,9 +1123,56 @@ public class RushModeScreen : MonoBehaviour
         }
         else
         {
-            Sprite tri = isArm ? UIShapes.TriDown : UIShapes.TriUp;
-            UIShapes.CreateImage(limb.root, "Outline", Vector2.zero, new Vector2(78, 78), tri, LimbOutline);
-            UIShapes.CreateImage(limb.root, "Fill", Vector2.zero, new Vector2(62, 62), tri, LimbFill);
+            // 仮の花：真ん中の丸＋花びら 8 枚
+            var petal = new Color(0.42f, 0.03f, 0.05f);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = (90f + i * 45f) * Mathf.Deg2Rad;
+                UIShapes.CreateImage(limb.root, "Petal", new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * s * 0.47f, Vector2.one * s * 0.34f, UIShapes.Circle, petal);
+            }
+            UIShapes.CreateImage(limb.root, "Flower", Vector2.zero, Vector2.one * s * 1.0f, UIShapes.Circle, petal);
+            UIShapes.CreateImage(limb.root, "Fill", Vector2.zero, Vector2.one * s * 0.78f, UIShapes.Octagon, new Color(0.30f, 0.05f, 0.07f));
+        }
+
+        // 白い枠（体力）：下から溜まっている形で、ダメージで上から減る。減った所は赤い細い線（外周・内周）だけ見える
+        var gaugeBg = UIShapes.CreateImage(limb.root, "GaugeBg", Vector2.zero, Vector2.one * s * 0.9f,
+                                           limbGaugeSprite != null ? limbGaugeSprite : UIShapes.OctagonOutline, new Color(0.80f, 0.16f, 0.18f, 0.95f));
+        gaugeBg.preserveAspect = true;
+        limb.gauge = UIShapes.CreateImage(limb.root, "Gauge", Vector2.zero, Vector2.one * s * 0.9f,
+                                          limbGaugeSprite != null ? limbGaugeSprite : UIShapes.OctagonRing, new Color(0.93f, 0.89f, 0.86f));
+        limb.gauge.preserveAspect = true;
+        limb.gauge.type = Image.Type.Filled;
+        limb.gauge.fillMethod = Image.FillMethod.Vertical;
+        limb.gauge.fillOrigin = (int)Image.OriginVertical.Bottom;
+        limb.gauge.fillAmount = 1f;
+
+        // 真ん中の渦
+        limb.swirl = UIShapes.CreateRect(limb.root, "Swirl", Vector2.zero, Vector2.one * s * 0.62f);
+        if (limbSwirlSprite != null)
+        {
+            var sw = UIShapes.CreateImage(limb.swirl, "Image", Vector2.zero, Vector2.one * s * 0.62f, limbSwirlSprite, Color.white);
+            sw.preserveAspect = true;
+        }
+        else
+        {
+            UIShapes.CreateImage(limb.swirl, "Base", Vector2.zero, Vector2.one * s * 0.62f, UIShapes.Circle, new Color(0.55f, 0.12f, 0.14f));
+            UIShapes.CreateImage(limb.swirl, "Blades", Vector2.zero, Vector2.one * s * 0.62f, UIShapes.Swirl, new Color(0.92f, 0.88f, 0.76f));
+            UIShapes.CreateImage(limb.swirl, "Hole", Vector2.zero, Vector2.one * s * 0.22f, UIShapes.SoftCircle, new Color(0.04f, 0.0f, 0.01f));
+        }
+
+        // 縦書きの部位名（人体寄り。欠損しても残す）
+        string labelText = LimbLabelText(name);
+        if (!string.IsNullOrEmpty(labelText))
+        {
+            float sx = pos.x < circleCenter.x ? 1f : -1f;              // 内側へ
+            float sy = pos.y > circleCenter.y ? -1f : 1f;              // 円の中心の高さへ
+            Vector2 lp = pos + new Vector2(limbLabelOffset.x * sx, limbLabelOffset.y * sy);
+            var frame = UIShapes.CreateFrame(limbLayer, name + "Label", lp, new Vector2(52, 94),
+                                             new Color(0.85f, 0.8f, 0.78f, 0.22f), Color.clear, 1.5f);
+            var t = UIShapes.CreateText(frame, "Text", string.Join("\n", labelText.ToCharArray()), font, 34,
+                                        new Color(0.88f, 0.84f, 0.82f, 0.38f), TextAnchor.MiddleCenter,
+                                        Vector2.zero, new Vector2(52, 94), new Vector2(0.5f, 0.5f));
+            t.lineSpacing = 0.95f;
         }
 
         Vector2 barPos = new Vector2(0, isArm ? 52 : -52);
@@ -1132,6 +1200,13 @@ public class RushModeScreen : MonoBehaviour
         "RightLeg" => "右足",
         _ => name,
     };
+
+    /// <summary>縦書きで出す部位名（limbLabelTexts：画面の左上・右上・左下・右下）</summary>
+    string LimbLabelText(string name)
+    {
+        int i = name switch { "LeftArm" => 0, "RightArm" => 1, "LeftLeg" => 2, "RightLeg" => 3, _ => -1 };
+        return limbLabelTexts != null && i >= 0 && i < limbLabelTexts.Length ? limbLabelTexts[i] : null;
+    }
 
     Limb FindLimb(string name) => limbs.Find(l => l.name == name);
 
@@ -1430,9 +1505,11 @@ public class RushModeScreen : MonoBehaviour
             UpdateMoving(Time.deltaTime);
             yield return null;
         }
+        while (zoomRunning || gameOverPending) yield return null;   // 最後のノードで欠損したときは、ズームとゲームオーバーを先に済ませる
         if (CurrentPhase == Phase.GameOver) yield break;
         SaveSpawnLog();
         yield return new WaitForSeconds(0.8f);
+        if (CurrentPhase == Phase.GameOver) yield break;
         StageClear();
     }
 
@@ -2293,7 +2370,7 @@ public class RushModeScreen : MonoBehaviour
                 Collect(m);
                 Destroy(m.node.gameObject);
                 moving.RemoveAt(i);
-                if (CurrentPhase == Phase.GameOver) return;
+                if (CurrentPhase == Phase.GameOver || freeze) return;   // 欠損ズームが始まったら、残りのノードは止めたまま
             }
         }
 
@@ -2386,7 +2463,6 @@ public class RushModeScreen : MonoBehaviour
             else
             {
                 sanLoss += limbMismatchSan;
-                dangerFlash = Mathf.Max(dangerFlash, damageFlash * 0.5f);
                 note = "（違う部位）";
             }
         }
@@ -2413,19 +2489,24 @@ public class RushModeScreen : MonoBehaviour
 
     void Damage(Limb limb, float dmg)
     {
+        if (limb.lost) return;   // 欠損済みの部位には何も起きない（二重欠損の防止）
         limb.hp = Mathf.Max(0f, limb.hp - dmg);
         limb.hpFill.fillAmount = limb.hp / limb.maxHp;
+        if (limb.gauge != null) limb.gauge.fillAmount = limb.hp / limb.maxHp;   // 白い枠が欠ける
         if (hpBarFillSprite == null) limb.hpFill.color = Color.Lerp(new Color(0.95f, 0.25f, 0.2f), new Color(0.3f, 0.9f, 0.4f), limb.hp / limb.maxHp);
-        dangerFlash = Mathf.Max(dangerFlash, damageFlash);   // ダメージで一瞬赤くなる
+        if (damageFlashRed) dangerFlash = Mathf.Max(dangerFlash, damageFlash);   // ダメージで一瞬赤くなる
+        Debug.Log($"[赤] ダメージ {limb.label} -{dmg}（HP {limb.hp}/{limb.maxHp}）");
         if (limb.hp <= 0f) LoseLimb(limb);
     }
 
     void LoseLimb(Limb limb)
     {
+        if (limb.lost) return;
         limb.lost = true;
+        Debug.Log($"[赤] 欠損 {limb.label}");
         limb.root.gameObject.SetActive(false);
         PlayLimbBloom(limb);   // 手足を消して彼岸花を咲かせる
-        dangerFlash = Mathf.Min(1f, Mathf.Max(dangerFlash, damageFlash * 2f));   // 欠損は強めに脈打つ
+        if (damageFlashRed) dangerFlash = Mathf.Min(1f, Mathf.Max(dangerFlash, damageFlash * 2f));   // 欠損は強めに脈打つ
 
         if (limb.isArm)
         {
@@ -2497,8 +2578,10 @@ public class RushModeScreen : MonoBehaviour
                 yield return null;
             }
             Apply(p, 1f);
-            for (float t = 0f; t < limbLostHoldSeconds; t += Time.deltaTime) yield return null;
-            if (gameOverPending && zoomQueue.Count == 0) break;   // 最後の部位は寄ったまま終わり、戻さずにゲームオーバーへ
+            bool isLast = gameOverPending && zoomQueue.Count == 0;   // 最後の部位
+            float hold = isLast ? limbLostLastHoldSeconds : limbLostHoldSeconds;
+            for (float t = 0f; t < hold; t += Time.deltaTime) yield return null;
+            if (isLast) break;   // 最後の部位は寄ったまま終わり、戻さずにゲームオーバーへ
             for (float t = 0f; t < limbLostZoomOutSeconds; t += Time.deltaTime)
             {
                 Apply(p, 1f - Smooth(t / Mathf.Max(0.01f, limbLostZoomOutSeconds)));
@@ -2705,14 +2788,38 @@ public class RushModeScreen : MonoBehaviour
     void TickGaugePreviewColor()
     {
         if (gaugePreviewFill == null) return;
-        float k = Mathf.PingPong(Time.unscaledTime * Mathf.Max(0.1f, gaugePreviewBlinkSpeed) * 2f, 1f);
-        gaugePreviewFill.color = Color.Lerp(Color.white, Color.black, k);
+        if (gaugeTrail < 0f || maxLineGauge <= 0f) gaugeTrail = lineGauge;
+
+        // 確定してゲージが減ったら、減った分が「ぐいーん」と滑らかに減っていく（増えるとき・線を引いている間は追従）
+        if (gaugePreviewCostNow > 0f || gaugeDrainSeconds <= 0.001f || gaugeTrail < lineGauge)
+        {
+            gaugeTrail = lineGauge;
+            gaugeTrailVel = 0f;
+        }
+        else if (gaugeTrail > lineGauge)
+        {
+            gaugeTrail = Mathf.SmoothDamp(gaugeTrail, lineGauge, ref gaugeTrailVel, gaugeDrainSeconds * 0.5f, Mathf.Infinity, Time.unscaledDeltaTime);
+            if (gaugeTrail - lineGauge < 0.5f) { gaugeTrail = lineGauge; gaugeTrailVel = 0f; }
+        }
+        gaugePreviewFill.fillAmount = Mathf.Max(lineGauge, gaugeTrail) / Mathf.Max(1f, maxLineGauge);
+
+        if (gaugePreviewCostNow > 0f)
+        {
+            // 線を引いている間：これから減る分を白?黒にゆっくり行き来させる
+            float k = Mathf.PingPong(Time.unscaledTime * Mathf.Max(0.1f, gaugePreviewBlinkSpeed) * 2f, 1f);
+            gaugePreviewFill.color = Color.Lerp(Color.white, Color.black, k);
+        }
+        else
+        {
+            gaugePreviewFill.color = Color.white;   // 減っていく途中の分
+        }
     }
 
     void UpdateGaugeUI(float previewCost)
     {
         if (gaugeFill == null) return;
-        gaugePreviewFill.fillAmount = lineGauge / maxLineGauge;
+        gaugePreviewCostNow = previewCost;
+        gaugePreviewFill.fillAmount = Mathf.Max(lineGauge, gaugeTrail) / maxLineGauge;
         gaugeFill.fillAmount = Mathf.Max(0f, lineGauge - previewCost) / maxLineGauge;
         gaugeLostFill.fillAmount = (maxLineGauge - currentMaxLineGauge) / maxLineGauge;
         gaugeText.text = previewCost > 0f
@@ -2755,20 +2862,19 @@ public class RushModeScreen : MonoBehaviour
 
     // ======================= 危険演出 =======================
 
-    /// <summary>赤さの目標値（0?1）= SAN の減り具合 ＋ 欠損数 × lostLimbDanger</summary>
+    /// <summary>赤さの目標値（0?1）= 欠損数 × lostLimbDanger（SAN では赤くならない）</summary>
     float DangerTarget()
     {
-        float sanPart = maxSan > 0f ? 1f - Mathf.Clamp01(san / maxSan) : 0f;
         int lost = 0;
         foreach (var l in limbs) if (l.lost) lost++;
-        return Mathf.Clamp01(sanPart + lost * lostLimbDanger);
+        return lostLimbRed ? Mathf.Clamp01(lost * lostLimbDanger) : 0f;
     }
 
     void UpdateDanger(float dt)
     {
         if (dangerVignette == null) return;
-        dangerLevel = Mathf.MoveTowards(dangerLevel, DangerTarget(), dangerFadeSpeed * dt);
-        dangerFlash = Mathf.MoveTowards(dangerFlash, 0f, flashDecay * dt);
+        dangerLevel = Mathf.MoveTowards(dangerLevel, DangerTarget(), dt / Mathf.Max(0.01f, lostRedSeconds));
+        dangerFlash = Mathf.MoveTowards(dangerFlash, 0f, Mathf.Max(0.01f, damageFlash * 2f) * dt / Mathf.Max(0.01f, flashSeconds));
         ApplyDanger();
     }
 
