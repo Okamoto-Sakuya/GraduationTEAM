@@ -376,8 +376,9 @@ public class ScenarioPlayer : MonoBehaviour
             return;
         }
 
-        // ロジック／ラッシュへ行くときだけ、戻ってきたときの再開位置を保存する
         string lowerType = storyType.ToLowerInvariant();
+
+        // ロジック／ラッシュへ行くときだけ、戻ってきたときの再開位置を保存する
         if (lowerType.StartsWith("logicintro") || lowerType.StartsWith("rushintro"))
         {
             if (loader.TryGetNextIdAfter(endData.Id, out int resumeId))
@@ -386,7 +387,11 @@ public class ScenarioPlayer : MonoBehaviour
                 ScenarioResume.Clear();
         }
 
-        SceneManager.LoadScene(sceneName);
+        // キャラセレに行くとき、どのパネルを開くかを記録しておく
+        if (lowerType == "motherstageend")
+            CharacterSelectRequest.Set(CharacterSelectRequest.Panel.Mother);
+        else if (lowerType == "girlstageend")
+            CharacterSelectRequest.Set(CharacterSelectRequest.Panel.Girl);
 
         SceneManager.LoadScene(sceneName);
     }
@@ -414,7 +419,8 @@ public class ScenarioPlayer : MonoBehaviour
     {
         string lower = storyType.ToLowerInvariant();
 
-        if (lower == "stageend")
+        // stageEnd / motherStageEnd / girlStageEnd → キャラセレへ
+        if (lower == "stageend" || lower == "motherstageend" || lower == "girlstageend")
             return "CharacterSelectScene";
 
         // logicintro1?5 → LogicScene1?5
