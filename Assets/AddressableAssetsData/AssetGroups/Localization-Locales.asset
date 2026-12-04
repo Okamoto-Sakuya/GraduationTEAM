@@ -21,6 +21,12 @@ MonoBehaviour:
     m_SerializedLabels:
     - Locale
     FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 92de0c0bf8150db43812d8a0c3041ff3
+    m_Address: Spanish (Honduras) (es-HN)
+    m_ReadOnly: 1
+    m_SerializedLabels:
+    - Locale
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 99842653c14d23e47a31ea185468b19c
     m_Address: Chinese (Traditional) (zh-TW)
     m_ReadOnly: 1
