@@ -9,4 +9,4 @@ id,,A,B,text,nextId,storyType,voice
 7,A,0,1,ロジックモード第４話結末のサンプルテキストです,8,,g1_002_debug
 8,A,1,1b,<color=#d3381c>緋<color=#d3381c>です,9,,g1_003_debug
 9,B,1b,1,<color=#0067C0>蒼<color=#0067C0>です,10,,g1_004_debug
-10,A&B,1,1,ステージセレクトに遷移します,,stageEnd,g1_005_debug
+10,A&B,1,1,ステージセレクトに遷移します,,girlstageEnd,g1_005_debug

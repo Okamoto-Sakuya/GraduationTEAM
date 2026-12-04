@@ -57,10 +57,18 @@ public class SelectButtonManager : MonoBehaviour
 
     private void Start()
     {
-        // 最初はSelectPanelだけ表示
+        // 通常は SelectPanel だけ表示
         selectPanel.SetActive(true);
         motherPanel.SetActive(false);
         daughterPanel.SetActive(false);
+
+        // シナリオ終了後に来た場合は、指定されたパネルを最初から開く
+        if (CharacterSelectRequest.TryConsume(out var panel))
+        {
+            selectPanel.SetActive(false);
+            motherPanel.SetActive(panel == CharacterSelectRequest.Panel.Mother);
+            daughterPanel.SetActive(panel == CharacterSelectRequest.Panel.Girl);
+        }
     }
 
     // 確認ウィンドウを出して、「はい」ならパネルを切り替える
