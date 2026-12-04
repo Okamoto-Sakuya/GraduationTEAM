@@ -58,6 +58,7 @@ using UnityEngine.InputSystem.UI;
 /// プレイヤーのステータス（部位ごとの HP・SAN・造線ゲージ）は playerstatus_master
 /// 出現ログ : 出たノードの種類・順番・位置・結果を Console と CSV（Excel 用、プロジェクト直下の SpawnLogs/）に出す（LogicSpawnLog）
 /// リザルト : 取得スコア / スコアランク(S〜D。rankScoreS〜C) / 取得ノード（良性・悪性 × Lv1〜4）
+/// Live2D  : live2dModel に入れると、専用カメラで写した Live2D を女の子の絵の位置に貼る（背景 → Live2D → 線・ノード・UI）。Live2D 側は変えない
 /// 部位欠損 : HP が 0 になった部位をゲームを止めて lostZoomSeconds 秒拡大（lostZoom）。最後の部位なら拡大の後にゲームオーバー
 /// 危険演出 : SAN が減るほど・部位が欠損するほど、画面の外周から内側へ赤くなる（ダメージ時は一瞬強まる）
 /// 画像の差し替え
@@ -128,6 +129,13 @@ public class LogicModeScreen : MonoBehaviour
     public string[] limbLabelTexts = { "右腕", "左腕", "右脚", "左脚" };   // 縦書きの部位名（画面の 左上・右上・左下・右下 の順。モックは女の子から見た左右）
     public Vector2 limbLabelOffset = new Vector2(73f, 100f);               // 部位名の位置（回収点から x = 内側へ / y = 円の中心の高さへ）
 
+    [Header("Live2D（真ん中の女の子の代わりに表示。Live2D 側の設定は何も変えない）")]
+    public GameObject live2dModel;                       // ヒエラルキーの Live2D をドラッグ。専用カメラで写した映像を、女の子の絵の位置に貼る
+    public float live2dPadding = 1.05f;                  // 写す範囲の余白（1 = モデルぴったり。大きいほど小さく写る）
+    public float live2dViewZoom = 1f;                    // 写す大きさ（大きいほど大きく写る）
+    public Vector2 live2dViewOffset = Vector2.zero;      // 写す位置のずれ（Live2D 側の座標。右・上が正。顔や足が切れるときに）
+    public float live2dTextureScale = 1.5f;              // 画質（表示サイズに対する倍率。上げるほどきれい・重い）
+
     [Header("四肢欠損の彼岸花演出（素材が無ければ従来どおり）")]
     public bool useLimbBloom = true;                     // true = 欠損した部位の手足を消して彼岸花を咲かせる
     public string limbBloomResources = "Higanbana";      // 素材を置いた Resources 以下のフォルダ（Assets/Resources/Higanbana）
@@ -163,8 +171,6 @@ public class LogicModeScreen : MonoBehaviour
     [FormerlySerializedAs("clearStageNumber")]
     public int stageNumber = 1;                          // 何ステージ目か。問題構成（fixedproblem / randomproblem の stage）とクリア記録の両方に使う
     public bool stageFromSceneName = true;               // true = シーン名 LogicScene〇 の数字をステージ番号にする（上の値より優先）
-    public bool autoNextStageScene = true;               // true = クリア画面の「次のステージへ」で LogicScene〇+1 を読み込む（ResultScreen の onNextStage が空のとき）
-    public string afterLastStageScene = "";              // 最後のステージの次に読み込むシーン（キャラセレクトなど。空欄なら何もしない）
     public const string StageScenePrefix = "LogicScene";
 
     [Header("クリア記録（キャラセレクトに反映）")]
@@ -341,6 +347,7 @@ public class LogicModeScreen : MonoBehaviour
     }
 
     [Header("造線の操作")]
+    public float gaugePreviewBlinkSpeed = 2f;            // 造線ゲージの「これから減る分」が白⇔黒に変わる速さ（往復/秒。ラッシュモードと同じ）
     public float snapRadius = 22f;                       // 基本線をクリックできる距離（px）。終点判定の伸ばし分にも使用
     public float forbiddenRadius = 45f;                  // 既存の造線の両端からこの距離（px）以内では新しい造線を始められない
     public float minLineLength = 30f;                    // 造線の最短長（px）。これより短いと確定できない
@@ -532,6 +539,10 @@ public class LogicModeScreen : MonoBehaviour
     const string PreviewCanvasName = "LogicModePreview";
 
     Font font;
+    Camera canvasCamera;   // 今は使わない（Overlay なので null）
+    RawImage live2dView;                 // Live2D の映像（女の子の絵の位置）
+    Camera live2dCamera;                 // Live2D を写す専用カメラ
+    RenderTexture live2dTexture;   // Screen Space - Camera のときのカメラ（Overlay なら null）
     RectTransform root, lineLayer, drawnLayer, limbLayer, nodeLayer, uiLayer;
     Image centerImage;
     Text scoreText, timerText, hintText;
@@ -633,6 +644,7 @@ public class LogicModeScreen : MonoBehaviour
     {
         // 途中で再生を止めたときも、そこまでのログを残す
         if (Application.isPlaying) SaveSpawnLog();
+        ReleaseLive2DView();
     }
 
     void SaveSpawnLog()
@@ -764,6 +776,7 @@ public class LogicModeScreen : MonoBehaviour
 
     void DestroyPreview()
     {
+        if (!Application.isPlaying) ReleaseLive2DView();
         for (int i = transform.childCount - 1; i >= 0; i--)
         {
             var c = transform.GetChild(i);
@@ -847,12 +860,12 @@ public class LogicModeScreen : MonoBehaviour
         {
             problemCount = fixedStageProblems.Count;
 
-            // ステージごとの造線ゲージ（fixedproblem の linegauge）。playerstatus の値より優先
+            // 造線ゲージ（fixedproblem の linegauge）。最初の問題の値で始め、問題が変わるたびに ApplyProblemLineGauge で切り替える
             float g = fixedSpawner.LineGaugeOf(stageNumber);
             if (g > 0f)
             {
                 maxLineGauge = g;
-                Debug.Log($"[指定出現] ステージ{stageNumber} の造線ゲージ最大値 = {g:0}（fixedproblem の linegauge）");
+                Debug.Log($"[指定出現] ステージ{stageNumber} の造線ゲージ最大値（問題1）= {g:0}（fixedproblem の linegauge）");
             }
         }
 
@@ -936,7 +949,7 @@ public class LogicModeScreen : MonoBehaviour
     {
         var canvasGo = new GameObject(canvasName, typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         canvasGo.transform.SetParent(transform, false);
-        canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+        SetupCanvas(canvasGo.GetComponent<Canvas>());
         var scaler = canvasGo.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
@@ -983,6 +996,84 @@ public class LogicModeScreen : MonoBehaviour
 
         ApplyHierarchyOverrides(canvasGo.transform);
         BuildLimbBloom();   // 人体図を「四肢なし＋手足の切り抜き」に組み替える（ヒエラルキーの差し替えより後）
+        SetupLive2DView(canvasGo);   // Live2D があれば、専用カメラで写して女の子の絵の位置に貼る
+    }
+
+    void SetupCanvas(Canvas canvas)
+    {
+        canvasCamera = null;
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+    }
+
+    /// <summary>
+    /// Live2D を真ん中の女の子の代わりに表示する。
+    /// 専用カメラで Live2D だけを写して画像（RenderTexture）にし、女の子の絵（centerImage）の位置に貼る。
+    /// ゲーム画面の中の 1 枚の絵になるので、背景 → Live2D → 線・回収点・ノード・UI の順に重なり、拡大演出・リザルトでも使える。
+    /// Live2D 側（位置・Layer・描画の設定など）は何も変えない
+    /// </summary>
+    void SetupLive2DView(GameObject canvasGo)
+    {
+        ReleaseLive2DView();
+        if (live2dModel == null || centerImage == null) return;
+
+        // 写す範囲：Live2D の見た目の大きさ（Renderer の範囲）
+        Bounds b = default;
+        bool any = false;
+        foreach (var r in live2dModel.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!any) { b = r.bounds; any = true; }
+            else b.Encapsulate(r.bounds);
+        }
+        if (!any || b.size.x < 0.001f || b.size.y < 0.001f)   // まだ見た目の大きさが取れないとき（初期化前など）は仮の範囲
+            b = new Bounds(live2dModel.transform.position, Vector3.one * Mathf.Max(1f, live2dModel.transform.lossyScale.y) * 2f);
+
+        Vector2 viewSize = centerSize;
+        float aspect = viewSize.x / Mathf.Max(1f, viewSize.y);
+        float halfH = Mathf.Max(b.extents.y, b.extents.x / Mathf.Max(0.01f, aspect));
+
+        // 映像を受ける画像
+        int tw = Mathf.Clamp(Mathf.RoundToInt(viewSize.x * live2dTextureScale), 64, 4096);
+        int th = Mathf.Clamp(Mathf.RoundToInt(viewSize.y * live2dTextureScale), 64, 4096);
+        live2dTexture = new RenderTexture(tw, th, 24, RenderTextureFormat.ARGB32) { name = "Live2DView", hideFlags = HideFlags.DontSave };
+        live2dTexture.Create();
+
+        // 専用カメラ（Live2D の正面・Live2D の Layer だけ写す・背景は透明）
+        var camGo = new GameObject("Live2DCamera");
+        camGo.transform.SetParent(canvasGo.transform, false);
+        live2dCamera = camGo.AddComponent<Camera>();
+        live2dCamera.orthographic = true;
+        live2dCamera.orthographicSize = halfH * Mathf.Max(0.1f, live2dPadding) / Mathf.Max(0.01f, live2dViewZoom);
+        live2dCamera.clearFlags = CameraClearFlags.SolidColor;
+        live2dCamera.backgroundColor = new Color(0, 0, 0, 0);
+        live2dCamera.cullingMask = 1 << live2dModel.layer;
+        live2dCamera.nearClipPlane = 0.01f;
+        live2dCamera.farClipPlane = 100f + b.size.z * 2f;
+        live2dCamera.depth = -100;
+        live2dCamera.targetTexture = live2dTexture;
+        camGo.transform.position = new Vector3(b.center.x + live2dViewOffset.x, b.center.y + live2dViewOffset.y, b.min.z - 50f);
+        camGo.transform.rotation = Quaternion.identity;
+
+        // 女の子の絵の位置に貼る
+        var rt = UIShapes.CreateRect(centerImage.transform.parent, "Live2DView", centerOffset, viewSize);
+        rt.SetSiblingIndex(centerImage.transform.GetSiblingIndex());
+        live2dView = rt.gameObject.AddComponent<RawImage>();
+        live2dView.texture = live2dTexture;
+        live2dView.raycastTarget = false;
+
+        centerImage.gameObject.SetActive(false);   // もとの女の子の絵は隠す
+    }
+
+    void ReleaseLive2DView()
+    {
+        if (live2dCamera != null) live2dCamera.targetTexture = null;
+        if (live2dTexture != null)
+        {
+            live2dTexture.Release();
+            if (Application.isPlaying) Destroy(live2dTexture); else DestroyImmediate(live2dTexture);
+        }
+        live2dTexture = null;
+        live2dCamera = null;
+        live2dView = null;
     }
 
     // ======================= ヒエラルキー変更の記録・反映 =======================
@@ -1436,7 +1527,7 @@ public class LogicModeScreen : MonoBehaviour
             gaugeBorder = UIShapes.CreateImage(gaugeGroup, "GaugeBorder", Vector2.zero, gaugeSize + new Vector2(4, 4), UIShapes.White, new Color(0.45f, 0.42f, 0.40f, 0.7f));
             UIShapes.CreateImage(gaugeGroup, "GaugeBg", Vector2.zero, gaugeSize, UIShapes.White, new Color(0.14f, 0.13f, 0.13f));
         }
-        gaugePreviewFill = CreateFill(gaugeGroup, "GaugePreview", gaugeSize, new Color(1f, 0.6f, 0.2f), Image.OriginHorizontal.Left);
+        gaugePreviewFill = CreateFill(gaugeGroup, "GaugePreview", gaugeSize, Color.white, Image.OriginHorizontal.Left);   // 色は TickGaugePreviewColor で白⇔黒に点滅
         gaugeFill = CreateFill(gaugeGroup, "GaugeFill", gaugeSize, new Color(0.80f, 0.76f, 0.72f), Image.OriginHorizontal.Left);
         if (lineGaugeFillSprite != null) { gaugeFill.sprite = lineGaugeFillSprite; gaugeFill.color = Color.white; }
         gaugeLostFill = CreateFill(gaugeGroup, "GaugeLost", gaugeSize, new Color(0.40f, 0.05f, 0.05f), Image.OriginHorizontal.Right);
@@ -1555,6 +1646,7 @@ public class LogicModeScreen : MonoBehaviour
         for (problemIndex = 0; problemIndex < problemCount; problemIndex++)
         {
             var problem = GenerateProblem();
+            ApplyProblemLineGauge();   // 造線ゲージの最大値は問題ごと（fixedproblem の linegauge）
 
             // --- 問題準備フェーズ ---
             CurrentPhase = Phase.Preview;
@@ -1610,6 +1702,28 @@ public class LogicModeScreen : MonoBehaviour
         }
 
         StageClear();
+    }
+
+    /// <summary>
+    /// 問題ごとの造線ゲージ（fixedproblem の linegauge）。問題の始めに最大値をその値にして満タンに戻す。
+    /// 前の問題から残っている造線の分は使用中のまま（消すと返ってくる）。腕の欠損による上限の減少も引き続き効く
+    /// </summary>
+    void ApplyProblemLineGauge()
+    {
+        if (!useFixedSpawn || fixedStageProblems == null || problemIndex >= fixedStageProblems.Count) return;
+        float g = fixedStageProblems[problemIndex].linegauge;
+        if (g <= 0f) return;
+
+        int lostArms = 0;
+        foreach (var l in limbs) if (l.isArm && l.lost) lostArms++;
+        float used = 0f;
+        foreach (var d in drawnLines) used += d.cost;
+
+        maxLineGauge = g;
+        currentMaxLineGauge = Mathf.Max(0f, g - armLostGaugePenalty * lostArms);
+        lineGauge = Mathf.Max(0f, currentMaxLineGauge - used);
+        UpdateGaugeUI(0f);
+        Debug.Log($"[指定出現] 問題{problemIndex + 1} の造線ゲージ最大値 = {g:0}（使用中 {used:0}）");
     }
 
     /// <summary>
@@ -2149,6 +2263,7 @@ public class LogicModeScreen : MonoBehaviour
 
     void UpdateDrawnVisuals()
     {
+        TickGaugePreviewColor();
         bool showForbidden = CurrentPhase == Phase.Route;
         foreach (var d in drawnLines)
         {
@@ -2878,40 +2993,12 @@ public class LogicModeScreen : MonoBehaviour
         return v > 0;
     }
 
-    bool nextStageHooked;
-
-    /// <summary>次のステージのシーン（LogicScene〇+1）へ。無ければ afterLastStageScene</summary>
-    void LoadNextStage()
-    {
-        string next = StageScenePrefix + (stageNumber + 1);
-        string target = Application.CanStreamedLevelBeLoaded(next) ? next
-                      : !string.IsNullOrEmpty(afterLastStageScene) && Application.CanStreamedLevelBeLoaded(afterLastStageScene) ? afterLastStageScene
-                      : null;
-        if (target == null)
-        {
-            Debug.Log($"[ステージ] {next} が Build Settings にありません（最後のステージ）。afterLastStageScene に戻り先のシーン名を入れると移動します");
-            return;
-        }
-        Time.timeScale = 1f;
-        SceneManager.LoadScene(target);
-    }
-
     /// <summary>リザルト画面（ResultScreen）を表示。未設定ならシーンから探し、無ければ自動で追加</summary>
     void ShowResult(bool clear)
     {
         if (resultScreen == null) resultScreen = FindObjectOfType<ResultScreen>();
         if (resultScreen == null) resultScreen = gameObject.AddComponent<ResultScreen>();
 
-        // 「次のステージへ」：ResultScreen 側で何も登録していなければ、次の LogicScene を読み込む
-        if (clear && autoNextStageScene && !nextStageHooked)
-        {
-            if (resultScreen.onNextStage == null) resultScreen.onNextStage = new UnityEngine.Events.UnityEvent();
-            if (resultScreen.onNextStage.GetPersistentEventCount() == 0)
-            {
-                resultScreen.onNextStage.AddListener(LoadNextStage);
-                nextStageHooked = true;
-            }
-        }
 
         // 10/30 仕様：取得スコア / スコアランク / 取得ノード（良性・悪性 × Lv1〜4）
         var data = new ResultScreen.ResultData
@@ -2922,7 +3009,7 @@ public class LogicModeScreen : MonoBehaviour
             goodCounts = (int[])goodCollected.Clone(),
             badCounts = (int[])badCollected.Clone(),
             parts = null,   // 残った部位も出す場合は PartStatus のリストを入れる
-            figure = centerImage != null ? centerImage.rectTransform : null,   // 今の状態の女の子（欠損・彼岸花ごと）をリザルトに出す
+            figure = live2dView != null ? live2dView.rectTransform : centerImage != null ? centerImage.rectTransform : null,   // 今の状態の女の子（Live2D ならその映像）   // 今の状態の女の子（欠損・彼岸花ごと）をリザルトに出す
         };
         if (clear) resultScreen.ShowClear(data);
         else resultScreen.ShowGameOver(data);
@@ -2956,6 +3043,14 @@ public class LogicModeScreen : MonoBehaviour
         b.interactable = on;
         var g = b.GetComponent<CanvasGroup>();
         if (g != null) g.alpha = on ? 1f : 0.5f;
+    }
+
+    /// <summary>線を引いている間、ゲージの「これから減る分」を白と黒でなめらかに行き来させる（引ききって確定すると、その分が減って消える）。ラッシュモードと同じ</summary>
+    void TickGaugePreviewColor()
+    {
+        if (gaugePreviewFill == null) return;
+        float k = Mathf.PingPong(Time.unscaledTime * Mathf.Max(0.1f, gaugePreviewBlinkSpeed) * 2f, 1f);
+        gaugePreviewFill.color = Color.Lerp(Color.white, Color.black, k);
     }
 
     void UpdateGaugeUI(float previewCost)
@@ -3130,7 +3225,7 @@ public class LogicModeScreen : MonoBehaviour
 
     Vector2 MouseLocal()
     {
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(root, MouseScreen(), null, out var lp);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(root, MouseScreen(), canvasCamera, out var lp);   // Screen Space - Camera のときはカメラが要る
         return lp;
     }
 
