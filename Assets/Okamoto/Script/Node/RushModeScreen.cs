@@ -278,6 +278,14 @@ public class RushModeScreen : MonoBehaviour
     }
 
     [Header("造線の操作")]
+    [Header("Live2D（真ん中の女の子の代わりに表示。Live2D 側の設定は何も変えない）")]
+    public GameObject live2dModel;                       // ヒエラルキーの Live2D をドラッグ。専用カメラで写した映像を、女の子の絵の位置に貼る
+    public float live2dPadding = 1.05f;                  // 写す範囲の余白（1 = モデルぴったり。大きいほど小さく写る）
+    public float live2dViewZoom = 1f;                    // 写す大きさ（大きいほど大きく写る）
+    public Vector2 live2dViewOffset = Vector2.zero;      // 写す位置のずれ（Live2D 側の座標。右・上が正。顔や足が切れるときに）
+    public float live2dTextureScale = 1.5f;              // 画質（表示サイズに対する倍率。上げるほどきれい・重い）
+
+
     public float gaugePreviewBlinkSpeed = 2f;            // 造線ゲージの「これから減る分」が白?黒に変わる速さ（往復/秒）
     public float snapRadiusScale = 2f;                   // 基本線をクリックできる距離・終点判定の距離に掛ける倍率（大きいほど線にぴったり合わせなくても引ける）
     public float snapRadius = 22f;                       // 基本線をクリックできる距離（px）。終点判定の伸ばし分にも使用
@@ -484,6 +492,9 @@ public class RushModeScreen : MonoBehaviour
     const string PreviewCanvasName = "LogicModePreview";
 
     Font font;
+    RawImage live2dView;                 // Live2D の映像（女の子の絵の位置）
+    Camera live2dCamera;                 // Live2D を写す専用カメラ
+    RenderTexture live2dTexture;
     RectTransform root, lineLayer, drawnLayer, limbLayer, nodeLayer, uiLayer;
     Image centerImage;
     Text scoreText, timerText, statusText, gaugeText, hintText;
@@ -572,6 +583,7 @@ public class RushModeScreen : MonoBehaviour
     {
         // 途中で再生を止めたときも、そこまでのログを残す
         if (Application.isPlaying) SaveSpawnLog();
+        ReleaseLive2DView();
     }
 
     void SaveSpawnLog()
@@ -699,6 +711,7 @@ public class RushModeScreen : MonoBehaviour
 
     void DestroyPreview()
     {
+        if (!Application.isPlaying) ReleaseLive2DView();
         for (int i = transform.childCount - 1; i >= 0; i--)
         {
             var c = transform.GetChild(i);
@@ -910,6 +923,80 @@ public class RushModeScreen : MonoBehaviour
 
         ApplyHierarchyOverrides(canvasGo.transform);
         BuildLimbBloom();   // 人体図を「四肢なし＋手足の切り抜き」に組み替える（ヒエラルキーの差し替えより後）
+        SetupLive2DView(canvasGo);   // Live2D があれば、専用カメラで写して女の子の絵の位置に貼る
+    }
+
+    /// <summary>
+    /// Live2D を真ん中の女の子の代わりに表示する。
+    /// 専用カメラで Live2D だけを写して画像（RenderTexture）にし、女の子の絵（centerImage）の位置に貼る。
+    /// ゲーム画面の中の 1 枚の絵になるので、背景 → Live2D → 線・回収点・ノード・UI の順に重なり、拡大演出・リザルトでも使える。
+    /// Live2D 側（位置・Layer・描画の設定など）は何も変えない
+    /// </summary>
+    void SetupLive2DView(GameObject canvasGo)
+    {
+        ReleaseLive2DView();
+        if (live2dModel == null || centerImage == null) return;
+
+        // 写す範囲：Live2D の見た目の大きさ（Renderer の範囲）
+        Bounds b = default;
+        bool any = false;
+        foreach (var r in live2dModel.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!any) { b = r.bounds; any = true; }
+            else b.Encapsulate(r.bounds);
+        }
+        if (!any || b.size.x < 0.001f || b.size.y < 0.001f)   // まだ見た目の大きさが取れないとき（初期化前など）は仮の範囲
+            b = new Bounds(live2dModel.transform.position, Vector3.one * Mathf.Max(1f, live2dModel.transform.lossyScale.y) * 2f);
+
+        Vector2 viewSize = centerSize;
+        float aspect = viewSize.x / Mathf.Max(1f, viewSize.y);
+        float halfH = Mathf.Max(b.extents.y, b.extents.x / Mathf.Max(0.01f, aspect));
+
+        // 映像を受ける画像
+        int tw = Mathf.Clamp(Mathf.RoundToInt(viewSize.x * live2dTextureScale), 64, 4096);
+        int th = Mathf.Clamp(Mathf.RoundToInt(viewSize.y * live2dTextureScale), 64, 4096);
+        live2dTexture = new RenderTexture(tw, th, 24, RenderTextureFormat.ARGB32) { name = "Live2DView", hideFlags = HideFlags.DontSave };
+        live2dTexture.Create();
+
+        // 専用カメラ（Live2D の正面・Live2D の Layer だけ写す・背景は透明）
+        var camGo = new GameObject("Live2DCamera");
+        camGo.transform.SetParent(canvasGo.transform, false);
+        live2dCamera = camGo.AddComponent<Camera>();
+        live2dCamera.orthographic = true;
+        live2dCamera.orthographicSize = halfH * Mathf.Max(0.1f, live2dPadding) / Mathf.Max(0.01f, live2dViewZoom);
+        live2dCamera.clearFlags = CameraClearFlags.SolidColor;
+        live2dCamera.backgroundColor = new Color(0, 0, 0, 0);
+        live2dCamera.cullingMask = 1 << live2dModel.layer;
+        live2dCamera.nearClipPlane = 0.01f;
+        live2dCamera.farClipPlane = 100f + b.size.z * 2f;
+        live2dCamera.depth = -100;
+        live2dCamera.targetTexture = live2dTexture;
+        camGo.transform.position = new Vector3(b.center.x + live2dViewOffset.x, b.center.y + live2dViewOffset.y, b.min.z - 50f);
+        camGo.transform.rotation = Quaternion.identity;
+
+        // 女の子の絵の位置に貼る
+        var rt = UIShapes.CreateRect(centerImage.transform.parent, "Live2DView", centerOffset, viewSize);
+        rt.SetSiblingIndex(centerImage.transform.GetSiblingIndex());
+        live2dView = rt.gameObject.AddComponent<RawImage>();
+        live2dView.texture = live2dTexture;
+        live2dView.raycastTarget = false;
+
+        centerImage.enabled = false;   // もとの女の子の絵だけ隠す（四肢の切り抜き・彼岸花は子なので残す）
+        foreach (var l in new[] { leftArm, rightArm, leftLeg, rightLeg })   // 元絵の手足の切り抜きも隠す（Live2D と重ならないように）
+            if (l != null && l.limbImage != null) l.limbImage.enabled = false;
+    }
+
+    void ReleaseLive2DView()
+    {
+        if (live2dCamera != null) live2dCamera.targetTexture = null;
+        if (live2dTexture != null)
+        {
+            live2dTexture.Release();
+            if (Application.isPlaying) Destroy(live2dTexture); else DestroyImmediate(live2dTexture);
+        }
+        live2dTexture = null;
+        live2dCamera = null;
+        live2dView = null;
     }
 
     // ======================= ヒエラルキー変更の記録・反映 =======================
@@ -2383,6 +2470,7 @@ public class RushModeScreen : MonoBehaviour
         // 寄せる対象：人体・線・ノードなど「ゲーム世界」のレイヤー（UI・赤い縁取りは動かさない）
         var targets = new List<RectTransform> { lineLayer, drawnLayer, limbLayer, nodeLayer };
         if (centerImage != null) targets.Add(centerImage.rectTransform);
+        if (live2dView != null) targets.Add(live2dView.rectTransform);   // Live2D も一緒に寄る
         var basePos = targets.Select(t => t.anchoredPosition).ToList();
         var baseScale = targets.Select(t => t.localScale).ToList();
 
@@ -2584,7 +2672,7 @@ public class RushModeScreen : MonoBehaviour
             goodCounts = (int[])goodCollected.Clone(),
             badCounts = (int[])badCollected.Clone(),
             parts = null,   // 残った部位も出す場合は PartStatus のリストを入れる
-            figure = centerImage != null ? centerImage.rectTransform : null,   // 今の状態の女の子（欠損・彼岸花ごと）をリザルトに出す
+            figure = live2dView != null ? live2dView.rectTransform : centerImage != null ? centerImage.rectTransform : null,   // 今の状態の女の子（欠損・彼岸花ごと）をリザルトに出す
         };
         if (clear) resultScreen.ShowClear(data);
         else resultScreen.ShowGameOver(data);
