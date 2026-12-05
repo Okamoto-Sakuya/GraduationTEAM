@@ -98,7 +98,7 @@ public class RushModeScreen : MonoBehaviour
     public Sprite executeSprite;                         // （ラッシュでは実行ボタンを出さないので未使用）
     public Sprite lineGaugeFrameSprite;                  // 造線ゲージの枠
     public Sprite lineGaugeFillSprite;                   // 造線ゲージの中身
-    public Sprite dangerSprite;                          // 危険演出の赤枠（中心が透明・外周が不透明な白い画像。色は dangerColor が乗る）
+    public Sprite dangerSprite;                          // 危険演出の赤枠（中心が透明・外周が不透明な白い画像。色は damageFlashColor・lostLimbColor が乗る）
 
     [Header("四肢欠損の彼岸花演出（素材が無ければ従来どおり）")]
     public bool useLimbBloom = true;                     // true = 欠損した部位の手足を消して彼岸花を咲かせる
@@ -134,7 +134,7 @@ public class RushModeScreen : MonoBehaviour
     public string clearCharacter = "Daughter";           // どのキャラのステージか（FogStageController と同じ名前）
 
     [Header("デバッグ")]
-    public bool debugKeys = true;                        // true = P キーで即ゲームオーバー / O キーで即クリア（リリース前に外す）
+    public bool debugKeys = true;                        // true = P キーで即ゲームオーバー / O キーで即クリア / M キーで全部位の HP を 1 に（リリース前に外す）
 
     [Header("出現ログ（出たノードの種類・順番・結果）")]
     public bool writeSpawnLog = true;                    // true = CSV（Excel 用）に書き出す。エディタはプロジェクト直下、ビルドは persistentDataPath の下
@@ -255,13 +255,16 @@ public class RushModeScreen : MonoBehaviour
     public int rankScoreC = 15000;
 
     [Header("危険演出（ダメージで一瞬赤く／欠損すると外周から中心へ徐々に赤くなる）")]
-    public Color dangerColor = new Color(0.85f, 0f, 0f, 0.85f); // 赤さの色。α が最大時の濃さ
+    public Color damageFlashColor = new Color(0.85f, 0f, 0f, 0.85f);   // ダメージを受けたときの一瞬の色。α が最大時の濃さ
+    public Color lostLimbColor = new Color(0.02f, 0f, 0.01f, 0.95f);   // 欠損で中心へ向かって暗くなる色（黒に近い色）。α が最大時の濃さ
     [Range(0f, 1f)] public float lostLimbDanger = 0.25f;       // 部位が1か所欠損するごとに加算される赤さ（徐々に増えて残る。最大1）
     [Range(0f, 1f)] public float damageFlash = 0.35f;          // ダメージを受けた瞬間だけ強まる赤さ（すぐ引く。欠損時はこの2倍）
     public bool lostLimbRed = true;                            // false = 欠損しても画面は赤くならない（ダメージの一瞬の赤だけ）
     public bool damageFlashRed = true;                         // false = ダメージを受けても画面は赤くならない
-    public float lostRedSeconds = 3f;                          // 欠損の赤さが 0 → 最大まで広がるのにかかる秒数（大きいほどゆっくり）
+    public float lostRedSeconds = 10f;                         // 欠損 1 か所ぶんの暗がりが広がりきるまでの秒数（大きいほど徐々に）
     public float flashSeconds = 0.5f;                          // ダメージの赤さが引くまでの秒数
+    [Range(0f, 1f)] public float lostCenterDarkness = 0.6f;    // 欠損がすべて進んだとき、暗がりがどこまで中心に迫るか（0 = 画面の端のあたりまで / 1 = 中心のごく手前まで）
+    [Range(0.05f, 2f)] public float lostEdgeSoftness = 1f;      // 暗がりの縁の「薄く透ける部分」の幅（大きいほど、暗い所から透明な所まで長くなだらかに変わる）
     [Range(1f, 4f)] public float dangerStartScale = 2.2f;      // 赤さ0のときの赤枠の大きさ（画面比）
     [Range(0f, 1f)] public float previewDanger = 0f;           // 非再生中のプレビュー用。見た目の確認・調整に使う
 
@@ -294,7 +297,7 @@ public class RushModeScreen : MonoBehaviour
     public float live2dTextureScale = 1.5f;              // 画質（表示サイズに対する倍率。上げるほどきれい・重い）
 
 
-    public float gaugeDrainSeconds = 0.6f;               // 造線を確定してゲージが減るとき、ぐいーんと減りきるまでの秒数（0 = 即座に減る）
+    public float gaugeDrainSeconds = 0.6f;               // 造線を確定してゲージが減るとき・線を消してゲージが戻るとき、ぐいーんと動ききるまでの秒数（0 = 即座に変わる）
     public float gaugePreviewBlinkSpeed = 2f;            // 造線ゲージの「これから減る分」が白?黒に変わる速さ（往復/秒）
     public float snapRadiusScale = 2f;                   // 基本線をクリックできる距離・終点判定の距離に掛ける倍率（大きいほど線にぴったり合わせなくても引ける）
     public float snapRadius = 22f;                       // 基本線をクリックできる距離（px）。終点判定の伸ばし分にも使用
@@ -541,13 +544,15 @@ public class RushModeScreen : MonoBehaviour
     float crossTime; Vector2 crossPos;                     // 一瞬だけ出す ?（ルール3・5）
 
     // 危険演出
-    Image dangerVignette;
+    Image dangerVignette;   // 欠損でじわじわ広がる赤
+    Image flashVignette;    // ダメージの一瞬の赤
+    Texture2D lostTex; Sprite lostSprite; float lostTexV = -1f;   // 欠損の暗がり（円形）。進み具合が変わるたびに描き直す
     float dangerLevel, dangerFlash;
     static Sprite vignetteSprite;
 
     LogicSpawnLog spawnLog;   // 出現ログ（再生中のみ）
     float san, currentMaxLineGauge, lineGauge, timeLeft;
-    float gaugeTrail = -1f, gaugeTrailVel, gaugePreviewCostNow;   // ゲージの「減っていく途中の分」（ぐいーん演出用）
+    float gaugeTrail = -1f, gaugeTrailVel, gaugePreviewCostNow, gaugeShown = -1f, gaugeShownVel;   // ゲージの「減っていく途中の分」（ぐいーん演出用）
     readonly int[] goodCollected = new int[4];   // 取得した良性ノードの数（Lv1?4）… リザルト用
     readonly int[] badCollected = new int[4];    // 取得した悪性ノードの数（Lv1?4）
     int problemIndex;                            // 出現ログの「問題」列。ラッシュではレベルの番号を入れる
@@ -661,6 +666,19 @@ public class RushModeScreen : MonoBehaviour
             if (drawing) CancelDrawing();
             GameOver();
             return;
+        }
+
+        // デバッグ：M キーで、まだ残っている全部位の HP を 1 にする
+        if (debugKeys && DebugHpOnePressed() && CurrentPhase != Phase.GameOver && CurrentPhase != Phase.Clear)
+        {
+            foreach (var l in limbs)
+            {
+                if (l.lost) continue;
+                l.hp = Mathf.Min(l.hp, 1f);
+                l.hpFill.fillAmount = l.hp / l.maxHp;
+                if (l.gauge != null) l.gauge.fillAmount = l.hp / l.maxHp;
+            }
+            Debug.Log("[デバッグ] M キー：全部位の HP を 1 にしました");
         }
 
         // 安全装置：全部位が欠損しているのにズームが動いていなければ、リザルトへ
@@ -924,8 +942,11 @@ public class RushModeScreen : MonoBehaviour
         }
 
         // 危険演出（人体図の上、線・ノード・UI の下）
-        dangerVignette = UIShapes.CreateImage(root, "DangerVignette", Vector2.zero, new Vector2(1920, 1080), dangerSprite != null ? dangerSprite : GetVignetteSprite(), dangerColor);
+        EnsureLostSprite();
+        dangerVignette = UIShapes.CreateImage(root, "DangerVignette", Vector2.zero, Vector2.one * LostImageSize, lostSprite, lostLimbColor);
         dangerVignette.raycastTarget = false;
+        flashVignette = UIShapes.CreateImage(root, "DamageFlashVignette", Vector2.zero, new Vector2(1920, 1080), dangerSprite != null ? dangerSprite : GetVignetteSprite(), damageFlashColor);
+        flashVignette.raycastTarget = false;
         dangerLevel = 0f;
         dangerFlash = 0f;
         ApplyDanger();
@@ -934,6 +955,9 @@ public class RushModeScreen : MonoBehaviour
         drawnLayer = UIShapes.CreateRect(root, "DrawnLines", Vector2.zero, new Vector2(1920, 1080));
         limbLayer = UIShapes.CreateRect(root, "Limbs", Vector2.zero, new Vector2(1920, 1080));
         nodeLayer = UIShapes.CreateRect(root, "Nodes", Vector2.zero, new Vector2(1920, 1080));
+        // 欠損の暗がりは、基本線・造線・ノードの上、回収点（四肢）の下（暗がりで基本線とノードが隠れる）
+        dangerVignette.transform.SetSiblingIndex(nodeLayer.GetSiblingIndex() + 1);
+        limbLayer.SetSiblingIndex(dangerVignette.transform.GetSiblingIndex() + 1);
         uiLayer = UIShapes.CreateRect(root, "UI", Vector2.zero, new Vector2(1920, 1080));
 
         BuildLimbs();
@@ -2788,20 +2812,34 @@ public class RushModeScreen : MonoBehaviour
     void TickGaugePreviewColor()
     {
         if (gaugePreviewFill == null) return;
-        if (gaugeTrail < 0f || maxLineGauge <= 0f) gaugeTrail = lineGauge;
+        float max = Mathf.Max(1f, maxLineGauge);
+        float target = Mathf.Max(0f, lineGauge - gaugePreviewCostNow);   // 本体のゲージが行き着く値
+        if (gaugeShown < 0f) gaugeShown = target;
+        if (gaugeTrail < 0f) gaugeTrail = lineGauge;
+        float dt = Time.unscaledDeltaTime;
+        float smooth = gaugeDrainSeconds * 0.5f;
 
-        // 確定してゲージが減ったら、減った分が「ぐいーん」と滑らかに減っていく（増えるとき・線を引いている間は追従）
-        if (gaugePreviewCostNow > 0f || gaugeDrainSeconds <= 0.001f || gaugeTrail < lineGauge)
+        // 本体：減るときは即座に（減った分は下の白い帯がぐいーんと追う）／戻るときはぐいーんと伸びる
+        if (target <= gaugeShown || gaugeDrainSeconds <= 0.001f) { gaugeShown = target; gaugeShownVel = 0f; }
+        else
         {
-            gaugeTrail = lineGauge;
+            gaugeShown = Mathf.SmoothDamp(gaugeShown, target, ref gaugeShownVel, smooth, Mathf.Infinity, dt);
+            if (target - gaugeShown < 0.5f) { gaugeShown = target; gaugeShownVel = 0f; }
+        }
+
+        // 白い帯：線を引いている間は「これから減る分」まで／確定後は減った分が、本体まで滑らかに減る
+        if (gaugePreviewCostNow > 0f || gaugeDrainSeconds <= 0.001f || gaugeTrail < gaugeShown)
+        {
+            gaugeTrail = gaugePreviewCostNow > 0f ? lineGauge : gaugeShown;
             gaugeTrailVel = 0f;
         }
-        else if (gaugeTrail > lineGauge)
+        else if (gaugeTrail > gaugeShown)
         {
-            gaugeTrail = Mathf.SmoothDamp(gaugeTrail, lineGauge, ref gaugeTrailVel, gaugeDrainSeconds * 0.5f, Mathf.Infinity, Time.unscaledDeltaTime);
-            if (gaugeTrail - lineGauge < 0.5f) { gaugeTrail = lineGauge; gaugeTrailVel = 0f; }
+            gaugeTrail = Mathf.SmoothDamp(gaugeTrail, gaugeShown, ref gaugeTrailVel, smooth, Mathf.Infinity, dt);
+            if (gaugeTrail - gaugeShown < 0.5f) { gaugeTrail = gaugeShown; gaugeTrailVel = 0f; }
         }
-        gaugePreviewFill.fillAmount = Mathf.Max(lineGauge, gaugeTrail) / Mathf.Max(1f, maxLineGauge);
+
+        ApplyGaugeFills();
 
         if (gaugePreviewCostNow > 0f)
         {
@@ -2815,12 +2853,21 @@ public class RushModeScreen : MonoBehaviour
         }
     }
 
+    void ApplyGaugeFills()
+    {
+        if (gaugeFill == null || gaugePreviewFill == null) return;
+        float max = Mathf.Max(1f, maxLineGauge);
+        float shown = gaugeShown >= 0f ? gaugeShown : Mathf.Max(0f, lineGauge - gaugePreviewCostNow);
+        float trail = gaugeTrail >= 0f ? gaugeTrail : lineGauge;
+        gaugeFill.fillAmount = shown / max;
+        gaugePreviewFill.fillAmount = Mathf.Max(shown, gaugePreviewCostNow > 0f ? lineGauge : trail) / max;
+    }
+
     void UpdateGaugeUI(float previewCost)
     {
         if (gaugeFill == null) return;
         gaugePreviewCostNow = previewCost;
-        gaugePreviewFill.fillAmount = Mathf.Max(lineGauge, gaugeTrail) / maxLineGauge;
-        gaugeFill.fillAmount = Mathf.Max(0f, lineGauge - previewCost) / maxLineGauge;
+        ApplyGaugeFills();
         gaugeLostFill.fillAmount = (maxLineGauge - currentMaxLineGauge) / maxLineGauge;
         gaugeText.text = previewCost > 0f
             ? $"造線ゲージ {lineGauge - previewCost:0} / {currentMaxLineGauge:0}  (-{previewCost:0})"
@@ -2873,7 +2920,7 @@ public class RushModeScreen : MonoBehaviour
     void UpdateDanger(float dt)
     {
         if (dangerVignette == null) return;
-        dangerLevel = Mathf.MoveTowards(dangerLevel, DangerTarget(), dt / Mathf.Max(0.01f, lostRedSeconds));
+        dangerLevel = Mathf.MoveTowards(dangerLevel, DangerTarget(), Mathf.Max(0.01f, lostLimbDanger) * dt / Mathf.Max(0.01f, lostRedSeconds));   // 1 か所の欠損ぶん（lostLimbDanger）を lostRedSeconds 秒かけて進める
         dangerFlash = Mathf.MoveTowards(dangerFlash, 0f, Mathf.Max(0.01f, damageFlash * 2f) * dt / Mathf.Max(0.01f, flashSeconds));
         ApplyDanger();
     }
@@ -2886,12 +2933,71 @@ public class RushModeScreen : MonoBehaviour
     void ApplyDanger()
     {
         if (dangerVignette == null) return;
-        float v = Mathf.Clamp01(dangerLevel + dangerFlash);
+
+        // 欠損：画面の外側から中心へ、円状に暗くなる（lostLimbColor）
+        float v = Mathf.Clamp01(dangerLevel);
         dangerVignette.enabled = v > 0.001f;
-        dangerVignette.rectTransform.sizeDelta = new Vector2(1920, 1080) * Mathf.Lerp(dangerStartScale, 1f, v);
-        var c = dangerColor;
-        c.a = dangerColor.a * Mathf.Clamp01(v * 1.5f);
-        dangerVignette.color = c;
+        if (v > 0.001f) DrawLostCircle(v);
+        var c = lostLimbColor;
+        dangerVignette.color = c;   // 濃さはテクスチャ側（円の外側が α = lostLimbColor.a）
+
+        // ダメージ：一瞬（damageFlashColor）
+        if (flashVignette == null) return;
+        float f = Mathf.Clamp01(dangerFlash);
+        flashVignette.enabled = f > 0.001f;
+        flashVignette.rectTransform.sizeDelta = new Vector2(1920, 1080) * Mathf.Lerp(dangerStartScale, 1f, f);
+        var fc = damageFlashColor;
+        fc.a = damageFlashColor.a * Mathf.Clamp01(f * 1.5f);
+        flashVignette.color = fc;
+    }
+
+    // 暗がりの画像：画面の四隅が収まる正方形（円の半径 = 画面の対角の半分）。円の外側が暗く、内側が透明
+    const float LostImageSize = 2210f;
+    const int LostTexSize = 128;
+
+    void EnsureLostSprite()
+    {
+        if (lostTex != null)
+        {
+            if (Application.isPlaying) Destroy(lostTex); else DestroyImmediate(lostTex);
+        }
+        lostTex = new Texture2D(LostTexSize, LostTexSize, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear,
+            hideFlags = HideFlags.DontSave
+        };
+        lostSprite = Sprite.Create(lostTex, new Rect(0, 0, LostTexSize, LostTexSize), new Vector2(0.5f, 0.5f));
+        lostSprite.hideFlags = HideFlags.DontSave;
+        lostTexV = -1f;
+    }
+
+    /// <summary>進み具合 v（0?1）に合わせて、円の縁の位置を外 → 中心へ動かす</summary>
+    void DrawLostCircle(float v)
+    {
+        if (lostTex == null || Mathf.Abs(v - lostTexV) < 0.002f) return;
+        lostTexV = v;
+
+        float soft = Mathf.Max(0.05f, lostEdgeSoftness);
+        float outer = 1f + soft;                                       // v = 0：縁が画面の外（暗がりは見えない）
+        float inner = Mathf.Lerp(0.8f, 0.12f, lostCenterDarkness);     // v = 1：縁がここまで中心に迫る（円の半径 = 1 が画面の四隅）
+        float k = 1f - Mathf.Pow(1f - v, 3f);   // 最初の欠損で大きく広がり、あとは少しずつ（1 か所目でも暗さが分かるように）
+        float edge = Mathf.Lerp(outer, inner, k);
+
+        var px = new Color32[LostTexSize * LostTexSize];
+        for (int y = 0; y < LostTexSize; y++)
+        {
+            for (int x = 0; x < LostTexSize; x++)
+            {
+                float u = ((x + 0.5f) / LostTexSize * 2f - 1f);
+                float w = ((y + 0.5f) / LostTexSize * 2f - 1f);
+                float r = Mathf.Sqrt(u * u + w * w);                   // 画像の端 = 1（= 画面の四隅の距離）
+                float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(edge - soft, edge, r));
+                px[y * LostTexSize + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        }
+        lostTex.SetPixels32(px);
+        lostTex.Apply();
     }
 
     /// <summary>中心が透明・外周ほど不透明な白のビネット画像（色は Image.color で付ける）</summary>
@@ -2973,6 +3079,7 @@ public class RushModeScreen : MonoBehaviour
     static bool RightDown() => Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
     static bool DebugGameOverPressed() => Keyboard.current != null && Keyboard.current.pKey.wasPressedThisFrame;
     static bool DebugClearPressed() => Keyboard.current != null && Keyboard.current.oKey.wasPressedThisFrame;
+    static bool DebugHpOnePressed() => Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame;
 #else
     static Vector2 MouseScreen() => Input.mousePosition;
     static bool LeftDown() => Input.GetMouseButtonDown(0);
@@ -2980,6 +3087,7 @@ public class RushModeScreen : MonoBehaviour
     static bool RightDown() => Input.GetMouseButtonDown(1);
     static bool DebugGameOverPressed() => Input.GetKeyDown(KeyCode.P);
     static bool DebugClearPressed() => Input.GetKeyDown(KeyCode.O);
+    static bool DebugHpOnePressed() => Input.GetKeyDown(KeyCode.M);
 #endif
 
     static bool PointerOverUI() => EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
