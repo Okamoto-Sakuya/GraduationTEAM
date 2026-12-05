@@ -87,14 +87,7 @@ public class RushModeNode : MonoBehaviour
 
         UIShapes.CreateImage(rt, "RingBg", Vector2.zero, new Vector2(size, size), ringSprite, new Color(1, 1, 1, 0.15f));
 
-        // レベル変化ゲージ(ノードを囲む外側の円。残りが減るほど円弧が短くなる)
-        float levelSize = size * 1.3f;
-        n.levelRingBack = UIShapes.CreateImage(rt, "LevelRingBack", Vector2.zero, new Vector2(levelSize, levelSize), ringSprite, new Color(0.05f, 0.05f, 0.05f, 0.8f));
-        n.levelRingFill = UIShapes.CreateImage(rt, "LevelRingFill", Vector2.zero, new Vector2(levelSize, levelSize), ringSprite, LevelRingColor);
-        n.levelRingFill.type = Image.Type.Filled;
-        n.levelRingFill.fillMethod = Image.FillMethod.Radial360;
-        n.levelRingFill.fillOrigin = (int)Image.Origin360.Top;
-        n.levelRingFill.fillClockwise = true;
+        // （レベル変化ゲージ＝黄色い外側の円は廃止。levelRing は null のまま → RefreshLevelRing は何もしない）
 
         n.ring = UIShapes.CreateImage(rt, "Ring", Vector2.zero, new Vector2(size, size), ringSprite, Color.white);
         n.ring.type = Image.Type.Filled;
