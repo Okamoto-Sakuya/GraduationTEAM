@@ -1,5 +1,7 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
@@ -30,6 +32,7 @@ public class CharacterSelectSplit : MonoBehaviour
     [SerializeField] private Side left;    // 娘
     [SerializeField] private Side right;   // 母
     [SerializeField] private Button backButton;
+    [SerializeField] private Button titleBackButton;   // 待機中だけ表示するタイトルへ戻るボタン
 
     [Header("Timing")]
     [SerializeField] private float expandDuration = 0.6f;
@@ -51,6 +54,8 @@ public class CharacterSelectSplit : MonoBehaviour
     private bool busy;
     private RectTransform canvasRect;
     private readonly Vector3[] corners = new Vector3[4];
+
+    private static readonly List<RaycastResult> raycastResults = new List<RaycastResult>();
 
     private void Awake()
     {
@@ -97,7 +102,13 @@ public class CharacterSelectSplit : MonoBehaviour
             SetMask(right, 0f);
 
             if (TryGetPress(out Vector2 pos))
+            {
+                // 確認ダイアログが開いている間の押下は、すべて無視
+                if (ConfirmDialog.Instance != null && ConfirmDialog.Instance.IsOpen) return;
+
+                if (IsPointerOverIgnoredButton(pos)) return;   // TitleBackButton 上の押下も無視
                 Select(pos.x < Screen.width * 0.5f ? left : right);
+            }
         }
     }
 
@@ -130,6 +141,42 @@ public class CharacterSelectSplit : MonoBehaviour
         return false;
     }
 
+    // 押した位置に「選択として扱わないボタン」があるか
+    // （TitleBackButton と ConfirmDialog の Yes/No が対象）
+    private bool IsPointerOverIgnoredButton(Vector2 pos)
+    {
+        if (EventSystem.current == null) return false;
+
+        var data = new PointerEventData(EventSystem.current) { position = pos };
+        raycastResults.Clear();
+        EventSystem.current.RaycastAll(data, raycastResults);
+
+        var dialog = ConfirmDialog.Instance;
+
+        foreach (var r in raycastResults)
+        {
+            Transform t = r.gameObject.transform;
+
+            if (IsUnder(titleBackButton, t)) return true;
+
+            if (dialog != null &&
+                (IsUnder(dialog.YesButton, t) || IsUnder(dialog.NoButton, t)))
+                return true;
+        }
+        return false;
+    }
+
+    // そのボタン（表示中）の子孫かどうか
+    private static bool IsUnder(Button button, Transform t)
+    {
+        return button != null && button.gameObject.activeInHierarchy && t.IsChildOf(button.transform);
+    }
+
+    private void SetTitleButton(bool visible)
+    {
+        if (titleBackButton != null) titleBackButton.gameObject.SetActive(visible);
+    }
+
     // ---------- 操作 ----------
 
     private void Select(Side chosen)
@@ -150,6 +197,7 @@ public class CharacterSelectSplit : MonoBehaviour
     {
         busy = true;
         current = chosen;
+        SetTitleButton(false);
 
         Side other = chosen == left ? right : left;
         float otherDir = other == left ? -1f : 1f;
@@ -199,6 +247,7 @@ public class CharacterSelectSplit : MonoBehaviour
         }
         Apply(chosen, other, 0f, otherDir, chosenShift);
 
+        SetTitleButton(true);
         current = null;
         busy = false;
     }
@@ -285,6 +334,7 @@ public class CharacterSelectSplit : MonoBehaviour
             SetTextAlpha(side, 1f);
         }
         if (backButton != null) backButton.gameObject.SetActive(false);
+        SetTitleButton(true);
     }
 
     private static T GetOrAdd<T>(GameObject go) where T : Component
@@ -297,7 +347,7 @@ public class CharacterSelectSplit : MonoBehaviour
     // Root 直下のテキストを集める(detail の中身は別でフェードするので除外)
     private static void CollectTexts(Side side)
     {
-        var list = new System.Collections.Generic.List<Graphic>();
+        var list = new List<Graphic>();
         foreach (var g in side.root.GetComponentsInChildren<Graphic>(true))
         {
             bool isText = g is Text || g is TMPro.TMP_Text;

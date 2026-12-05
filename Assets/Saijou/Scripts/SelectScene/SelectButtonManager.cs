@@ -1,7 +1,7 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-
 /// <summary>
 /// セレクトシーンのボタンマネージャー
 /// </summary>
@@ -12,6 +12,7 @@ public class SelectButtonManager : MonoBehaviour
     [SerializeField] private Button daughterButton;
     [SerializeField] private Button motherBackButton;
     [SerializeField] private Button daughterBackButton;
+    [SerializeField] private Button titleBackButton;
 
     [Header("Stage Buttons")]
     [SerializeField] private Button[] motherStageButtons;   // MotherStage01Button ～ 5個
@@ -20,6 +21,7 @@ public class SelectButtonManager : MonoBehaviour
     [Header("Default Next Scene (ScenarioScene後の既定の行き先)")]
     [SerializeField] private string rushSceneName = "RushScene";
     [SerializeField] private string logicSceneName = "LogicScene";
+    [SerializeField] private string titleSceneName = "TitleScene";
 
     [Header("Panels")]
     [SerializeField] private GameObject selectPanel;
@@ -39,6 +41,14 @@ public class SelectButtonManager : MonoBehaviour
 
         motherBackButton.onClick.AddListener(() => ChangePanel(motherPanel, selectPanel));
         daughterBackButton.onClick.AddListener(() => ChangePanel(daughterPanel, selectPanel));
+
+        // タイトルへ戻る（確認ダイアログ付き）
+        titleBackButton.onClick.AddListener(() =>
+            ConfirmDialog.Instance.Show(
+                "確認",
+                "タイトルに戻りますか？",
+                "はい", "いいえ",
+                onYes: LoadTitle));
 
         // ステージボタン：母 → ScenarioScene → RushScene
         for (int i = 0; i < motherStageButtons.Length; i++)
@@ -71,6 +81,15 @@ public class SelectButtonManager : MonoBehaviour
         }
     }
 
+    private void LoadTitle()
+    {
+        if (isTransitioning) return; // 連打防止
+        isTransitioning = true;
+
+        Debug.Log("[Select] back to title");
+        SceneManager.LoadScene(titleSceneName);
+    }
+
     // 確認ウィンドウを出して、「はい」ならパネルを切り替える
     private void Confirm(string message, GameObject targetPanel)
     {
@@ -89,6 +108,7 @@ public class SelectButtonManager : MonoBehaviour
         daughterButton.onClick.RemoveAllListeners();
         motherBackButton.onClick.RemoveAllListeners();
         daughterBackButton.onClick.RemoveAllListeners();
+        titleBackButton.onClick.RemoveAllListeners();
 
         foreach (var button in motherStageButtons)
         {
