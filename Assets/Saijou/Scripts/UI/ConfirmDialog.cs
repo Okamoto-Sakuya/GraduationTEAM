@@ -12,6 +12,10 @@ public class ConfirmDialog : MonoBehaviour
 {
     public static ConfirmDialog Instance { get; private set; }
 
+    public Button YesButton => yesButton;
+    public Button NoButton => noButton;
+    public bool IsOpen => root != null && root.activeSelf;   // 追加：ダイアログが開いているか
+
     [Header("UI References")]
     [SerializeField] private GameObject root;          // ウィンドウ全体（表示/非表示の対象）
     [SerializeField] private CanvasGroup canvasGroup;  // Root に付けたCanvasGroup
