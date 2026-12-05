@@ -314,6 +314,28 @@ public class LogicModeScreen : MonoBehaviour
     [Range(1f, 4f)] public float dangerStartScale = 2.2f;      // 赤さ0のときの赤枠の大きさ（画面比）。大きいほど赤が外から入ってくる距離が長い
     [Range(0f, 1f)] public float previewDanger = 0f;           // 非再生中のプレビュー用。見た目の確認・調整に使う
 
+    [Header("ダメージで周りから暗くなる（Web 試遊版と同じ。オフにすると上の赤い危険演出）")]
+    public bool useDarkVignette = true;                        // true = 暗くなる演出 / false = 従来の赤くなる演出
+    public float darkSpring = 70f;                             // ばねの強さ（暗さが目標へ戻る力）
+    public float darkDamping = 7f;                             // 減衰（小さいほどよく跳ねる＝バウンドする）
+    public float darkHitBase = 2.2f;                           // ダメージを受けた瞬間に内側へ踏み込む勢い（基本）
+    public float darkHitPerDamage = 0.12f;                     // 同上（ダメージ 1 あたり）
+    public float darkLostHit = 18f;                            // 部位が欠損した瞬間の踏み込み（ダメージ量に換算）
+    public Vector2 darkCenter = new Vector2(0f, 20f);          // 暗さの中心（画面中央からのずらし。右・上が正）
+    public float darkRadiusMax = 1250f;                        // 明るく残る円の半径（無傷のとき。大きいほど暗さは画面の外）
+    public float darkRadiusShrink = 450f;                      // 体力が 0 に近づくほど縮む量
+    public float darkRadiusMin = 600f;                         // これより小さくはならない
+    [Range(0.1f, 0.95f)] public float darkInner = 0.62f;       // 円の半径のこの割合より内側は暗くならない
+    [Range(1f, 6f)] public float darkLightDamageBoost = 3f;    // 少しのダメージでも見えるように濃さを持ち上げる倍率（濃さ = 暗さ × これ、最大 1）
+    [Header("欠損したら暗さの縁が心臓の鼓動のように脈打つ")]
+    public float heartbeatBpm = 62f;                           // 鼓動の速さ（1 か所欠損）
+    public float heartbeatBpmPerLost = 16f;                    // 欠損が 1 か所増えるごとに速くなる量
+    public float heartbeatSqueeze = 55f;                       // 鼓動で円が締まる量（px）
+    public float heartbeatSqueezePerLost = 22f;                // 欠損 1 か所ごとに足す量
+    public Color heartbeatColor = new Color(0.45f, 0f, 0.04f, 1f);   // 鼓動の瞬間に縁に乗る赤
+    public AudioClip heartbeatClip;                            // 鼓動の音（任意。ドクン 1 回分。0.22 秒後に弱くもう一度鳴らす）
+    [Range(0f, 1f)] public float heartbeatVolume = 0.6f;
+
     // 設定の版。古い版のまま保存されていたら、新仕様で変わった値を一度だけ直す（HelpWindow と同じ仕組み）
     [SerializeField, HideInInspector] int settingsVersion = 0;
     const int CurrentSettingsVersion = 2;
@@ -405,6 +427,7 @@ public class LogicModeScreen : MonoBehaviour
         public string name;
         public Limb target;
         public bool alive = true;
+        public bool dying;              // true = 消える予定。上のノードが渡りきるまで残す（点滅・新しく使えない）
         public bool spawnable = true;   // false = ノードの出現元にしない（円弧用）
         public BasicLine next;          // 終点まで来たら合流する線（null なら回収点）
         public float nextDist;          // 合流先の線上の位置
@@ -585,6 +608,14 @@ public class LogicModeScreen : MonoBehaviour
     float dangerLevel, dangerFlash;
     static Sprite vignetteSprite;
 
+    // ダメージで周りから暗くなる演出（ばね＋鼓動）
+    Image darkVignette, darkPulse;
+    float darkD, darkV;                 // 暗さ（0〜1。ばねで跳ねるので少しはみ出す）とその速さ
+    float beatTimer, lastBeatTime = -99f;
+    AudioSource beatAudio;
+    static Sprite darkSprite, darkRingSprite;
+    static float darkSpriteInner = -1f;   // darkSprite を作ったときの darkInner（変えたら作り直す）
+
     LogicSpawnLog spawnLog;   // 出現ログ（再生中のみ）
     float san, currentMaxLineGauge, lineGauge, timeLeft;
     readonly int[] goodCollected = new int[4];   // 取得した良性ノードの数（Lv1〜4）… リザルト用
@@ -716,6 +747,7 @@ public class LogicModeScreen : MonoBehaviour
         else if (drawing) CancelDrawing();
 
         UpdateDrawnVisuals();
+        UpdateDyingVisuals();
         UpdateViolationVisuals();
         UpdateStatus();
         UpdateDanger(Time.unscaledDeltaTime);   // ゲームオーバー中（timeScale=0）も動かす
@@ -982,6 +1014,13 @@ public class LogicModeScreen : MonoBehaviour
         dangerVignette.raycastTarget = false;
         dangerLevel = 0f;
         dangerFlash = 0f;
+
+        // 暗くなる演出（赤い危険演出と同じ重なり位置。線・ノード・UI は暗くならない）
+        darkVignette = UIShapes.CreateImage(root, "DarkVignette", darkCenter, Vector2.one * 4f * darkRadiusMax, GetDarkSprite(), new Color(0f, 0f, 0f, 0f));
+        darkVignette.raycastTarget = false;
+        darkPulse = UIShapes.CreateImage(root, "DarkPulse", darkCenter, Vector2.one * 4f * darkRadiusMax, GetDarkRingSprite(), new Color(0f, 0f, 0f, 0f));
+        darkPulse.raycastTarget = false;
+        darkD = darkV = 0f; beatTimer = 0f; lastBeatTime = -99f;
         ApplyDanger();
 
         lineLayer = UIShapes.CreateRect(root, "Lines", Vector2.zero, new Vector2(1920, 1080));
@@ -1697,6 +1736,7 @@ public class LogicModeScreen : MonoBehaviour
                 yield return null;
             }
             if (CurrentPhase == Phase.GameOver) yield break;
+            UpdateDyingLines(true);   // 全部のノードが終わった → 消える予定の線を消す
             SaveSpawnLog();
             yield return new WaitForSeconds(0.8f);
         }
@@ -1774,7 +1814,7 @@ public class LogicModeScreen : MonoBehaviour
             {
                 if (pos < 1 || pos >= LogicFixedSpawner.PositionLineNames.Length) return -1;
                 int li = FindLineIndex(LogicFixedSpawner.PositionLineNames[pos]);
-                return li >= 0 && lines[li].alive && lines[li].spawnable ? li : -1;
+                return li >= 0 && Usable(lines[li]) && lines[li].spawnable ? li : -1;
             };
             foreach (var sp in fixedSpawner.Generate(fixedStageProblems[problemIndex], resolve, spawnInterval))
                 list.Add(new ProblemNode
@@ -1799,7 +1839,7 @@ public class LogicModeScreen : MonoBehaviour
             for (int i = 0; i < lines.Count; i++)
             {
                 var l = lines[i];
-                if (!l.alive || !l.spawnable) continue;
+                if (!Usable(l) || !l.spawnable) continue;
                 if (l.name.EndsWith("Left")) leftLines.Add(i);
                 else if (l.name.EndsWith("Right")) rightLines.Add(i);
             }
@@ -1885,7 +1925,7 @@ public class LogicModeScreen : MonoBehaviour
         Vector2 bestPt = Vector2.zero;
         foreach (var l in lines)
         {
-            if (!l.alive) continue;
+            if (!Usable(l)) continue;
             float d = l.Closest(p, out var pt, out var along);
             if (d <= bestD) { bestD = d; best = l; bestPt = pt; bestAlong = along; }
         }
@@ -1942,7 +1982,7 @@ public class LogicModeScreen : MonoBehaviour
         bool nearStartLine = false;
         foreach (var l in lines)
         {
-            if (!l.alive) continue;
+            if (!Usable(l)) continue;
             float d = l.Closest(mouse, out var pt, out var along);
             if (d > snapRadius) continue;
             if (l == drawStartLine) { nearStartLine = true; continue; }
@@ -2368,7 +2408,7 @@ public class LogicModeScreen : MonoBehaviour
         var line = lines[pn.line];
         var record = spawnLog?.Add(problemIndex + 1, pn.order, pn.time, pn.type, pn.kind == ProtoNode.Kind.Bad,
                                    LineLabel(line.name), IsLimbType(pn.type) ? LimbLabel(pn.limb) : "");
-        if (!line.alive)
+        if (!Usable(line))
         {
             spawnLog?.SetResult(record, "出現せず（基本線が消滅）");   // 消滅した基本線からは出現しない
             return;
@@ -2448,7 +2488,7 @@ public class LogicModeScreen : MonoBehaviour
     /// </summary>
     bool TryAddRandomLine()
     {
-        var cands = lines.FindAll(x => x.alive && x.length > addLineEndMargin * 2f);
+        var cands = lines.FindAll(x => Usable(x) && x.length > addLineEndMargin * 2f);
         if (cands.Count == 0) return false;
 
         float minDeg = Mathf.Min(addLineAngleMin, addLineAngleMax);
@@ -2623,6 +2663,7 @@ public class LogicModeScreen : MonoBehaviour
         }
 
         CheckCrossings();   // type9 交差：移動後の位置で重なりを判定
+        UpdateDyingLines(); // ノードが渡りきった線を消す
     }
 
     /// <summary>
@@ -2740,6 +2781,7 @@ public class LogicModeScreen : MonoBehaviour
         if (limb.gauge != null) limb.gauge.fillAmount = limb.hp / limb.maxHp;   // 白い枠が欠ける
         if (hpBarFillSprite == null) limb.hpFill.color = Color.Lerp(new Color(0.95f, 0.25f, 0.2f), new Color(0.3f, 0.9f, 0.4f), limb.hp / limb.maxHp);
         dangerFlash = Mathf.Max(dangerFlash, damageFlash);   // ダメージで一瞬赤くなる
+        DarkHit(dmg);                                        // 周りの暗さが内側へ踏み込む
         if (limb.hp <= 0f) LoseLimb(limb);
     }
 
@@ -2751,6 +2793,8 @@ public class LogicModeScreen : MonoBehaviour
         else limb.root.gameObject.SetActive(false);
         PlayLimbBloom(limb);   // 手足を消して彼岸花を咲かせる
         dangerFlash = Mathf.Min(1f, Mathf.Max(dangerFlash, damageFlash * 2f));   // 欠損は強めに脈打つ
+        DarkHit(darkLostHit);   // 欠損した瞬間に強く一打ち
+        beatTimer = 0.25f;      // すぐ鼓動が始まる
 
         if (limb.isArm)
         {
@@ -2932,11 +2976,13 @@ public class LogicModeScreen : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 基本線を消す。ただし上をノードが進んでいる間（造線から降りてくる途中も含む）は、渡りきるまで残す。
+    /// 残している間は点滅し、ノードの出現元・造線の端には使えない（UpdateDyingLines で消える）
+    /// </summary>
     void KillLine(BasicLine l)
     {
-        if (!l.alive) return;
-        l.alive = false;
-        foreach (var v in l.visuals) v.gameObject.SetActive(false);
+        if (!l.alive || l.dying) return;
         // 繋がっていた造線も消滅
         for (int i = drawnLines.Count - 1; i >= 0; i--)
         {
@@ -2946,6 +2992,59 @@ public class LogicModeScreen : MonoBehaviour
         // この線に合流する円弧も消滅
         foreach (var other in lines.ToArray())
             if (other.next == l) KillLine(other);
+
+        if (HasNodesOn(l) || lines.Exists(o => o.dying && o.next == l)) { l.dying = true; return; }
+        FinishKill(l);
+    }
+
+    void FinishKill(BasicLine l)
+    {
+        l.dying = false;
+        l.alive = false;
+        foreach (var v in l.visuals) if (v != null) v.gameObject.SetActive(false);
+    }
+
+    /// <summary>その線の上にいるノードがあるか（造線を渡ってその線に降りてくる途中も含む）</summary>
+    bool HasNodesOn(BasicLine l) =>
+        moving.Exists(m => m.onDrawn != null ? (m.fromA ? m.onDrawn.lineB : m.onDrawn.lineA) == l : m.line == l);
+
+    /// <summary>消える予定の線のうち、ノードが渡りきったものを消す（force = 残っていても全部消す）</summary>
+    void UpdateDyingLines(bool force = false)
+    {
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var l in lines)
+            {
+                if (!l.dying) continue;
+                if (force || (!HasNodesOn(l) && !lines.Exists(o => o.dying && o.next == l)))
+                {
+                    FinishKill(l);
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    /// <summary>ノードの出現元・造線の端に使える線か（消える予定の線は使えない）</summary>
+    static bool Usable(BasicLine l) => l != null && l.alive && !l.dying;
+
+    /// <summary>消える予定の線を点滅させる</summary>
+    void UpdateDyingVisuals()
+    {
+        float k = BlinkAlpha();
+        foreach (var l in lines)
+        {
+            if (!l.dying) continue;
+            bool arc = l.name.Contains("Arc");
+            var baseCol = arc ? arcLineColor : basicLineColor;
+            foreach (var v in l.visuals)
+            {
+                if (v == null) continue;
+                var c = baseCol; c.a = baseCol.a * k; v.color = c;
+            }
+        }
     }
 
     void GameOver()
@@ -3135,6 +3234,7 @@ public class LogicModeScreen : MonoBehaviour
 
     void UpdateDanger(float dt)
     {
+        if (useDarkVignette) { UpdateDark(dt); return; }
         if (dangerVignette == null) return;
         dangerLevel = Mathf.MoveTowards(dangerLevel, DangerTarget(), dangerFadeSpeed * dt);
         dangerFlash = Mathf.MoveTowards(dangerFlash, 0f, flashDecay * dt);
@@ -3148,6 +3248,15 @@ public class LogicModeScreen : MonoBehaviour
     /// </summary>
     void ApplyDanger()
     {
+        if (darkVignette != null) darkVignette.enabled = useDarkVignette;
+        if (darkPulse != null) darkPulse.enabled = useDarkVignette;
+        if (useDarkVignette)
+        {
+            if (dangerVignette != null) dangerVignette.enabled = false;
+            if (!Application.isPlaying) darkD = previewDanger;   // 非再生中はスライダーで見た目を確認
+            ApplyDark(0f);
+            return;
+        }
         if (dangerVignette == null) return;
         float v = Mathf.Clamp01(dangerLevel + dangerFlash);
         dangerVignette.enabled = v > 0.001f;
@@ -3155,6 +3264,155 @@ public class LogicModeScreen : MonoBehaviour
         var c = dangerColor;
         c.a = dangerColor.a * Mathf.Clamp01(v * 1.5f);
         dangerVignette.color = c;
+    }
+
+    // ======================= ダメージで周りから暗くなる演出 =======================
+
+    int LostCount() { int n = 0; foreach (var l in limbs) if (l.lost) n++; return n; }
+
+    /// <summary>暗さの目標 = 体力の減った割合（欠損した部位は 0 として数える）</summary>
+    float DarkTarget()
+    {
+        float hp = 0f, mx = 0f;
+        foreach (var l in limbs) { hp += l.lost ? 0f : l.hp; mx += l.maxHp; }
+        return mx > 0f ? 1f - Mathf.Clamp01(hp / mx) : 0f;
+    }
+
+    /// <summary>ダメージを受けた瞬間、暗さが内側へ踏み込む（そのあと、ばねで跳ねて落ち着く）</summary>
+    void DarkHit(float dmg)
+    {
+        darkV += darkHitBase + dmg * darkHitPerDamage;
+    }
+
+    void UpdateDark(float dt)
+    {
+        if (darkVignette == null) return;
+        dt = Mathf.Min(dt, 0.05f);
+        float a = darkSpring * (DarkTarget() - darkD) - darkDamping * darkV;
+        darkV += a * dt;
+        darkD = Mathf.Clamp(darkD + darkV * dt, -0.15f, 1.15f);
+
+        // 鼓動：欠損が多いほど速い（ゲームオーバー・クリア後は止める）
+        int n = LostCount();
+        bool playing = CurrentPhase != Phase.GameOver && CurrentPhase != Phase.Clear;
+        if (n > 0 && playing)
+        {
+            beatTimer -= dt;
+            if (beatTimer <= 0f)
+            {
+                beatTimer += 60f / Mathf.Max(1f, heartbeatBpm + heartbeatBpmPerLost * n);
+                lastBeatTime = Time.unscaledTime;
+                PlayHeartbeat(n);
+            }
+        }
+        ApplyDark(n);
+    }
+
+    /// <summary>ドクン（強）→ ドクン（弱）の波（0〜1.2）</summary>
+    float DarkPulse()
+    {
+        float t = Time.unscaledTime - lastBeatTime;
+        float F(float x) => x < 0f ? 0f : (1f - Mathf.Exp(-x * 55f)) * Mathf.Exp(-x * 8.5f);
+        return Mathf.Min(1.2f, F(t) + 0.65f * F(t - 0.22f));
+    }
+
+    void ApplyDark(float lostCount)
+    {
+        if (darkVignette == null) return;
+        float dark = Mathf.Max(0f, darkD);
+        float p = lostCount > 0 && Application.isPlaying ? DarkPulse() : 0f;
+        float r = darkRadiusMax - darkRadiusShrink * Mathf.Pow(Mathf.Min(1f, dark), 0.8f);   // 明るく残る円の半径
+        r -= p * (heartbeatSqueeze + heartbeatSqueezePerLost * lostCount);                   // 鼓動で締まる
+        r = Mathf.Max(darkRadiusMin, r);
+        float s = Mathf.Min(1f, dark * darkLightDamageBoost + p * 0.5f);                      // 少しのダメージでは淡く
+
+        // 画像は半径 2r まで描いてある（外側は一様に暗い）。中心からの比率 darkInner までは透明
+        Vector2 size = Vector2.one * 4f * r;
+        darkVignette.rectTransform.anchoredPosition = darkCenter;
+        darkVignette.rectTransform.sizeDelta = size;
+        darkVignette.color = new Color(0f, 0f, 0f, s);
+        darkVignette.enabled = s > 0.004f;
+
+        darkPulse.rectTransform.anchoredPosition = darkCenter;
+        darkPulse.rectTransform.sizeDelta = size;
+        var pc = heartbeatColor; pc.a = heartbeatColor.a * Mathf.Clamp01(0.3f * p);
+        darkPulse.color = pc;
+        darkPulse.enabled = pc.a > 0.004f;
+    }
+
+    void PlayHeartbeat(int lost)
+    {
+        if (heartbeatClip == null || !Application.isPlaying) return;
+        if (beatAudio == null) { beatAudio = gameObject.AddComponent<AudioSource>(); beatAudio.playOnAwake = false; beatAudio.ignoreListenerPause = true; }
+        float v = Mathf.Clamp01(heartbeatVolume * (0.6f + 0.2f * lost));
+        beatAudio.PlayOneShot(heartbeatClip, v);
+        StartCoroutine(PlayLater(heartbeatClip, v * 0.7f, 0.22f));
+    }
+
+    IEnumerator PlayLater(AudioClip c, float v, float delay)
+    {
+        float t = 0f;
+        while (t < delay) { t += Time.unscaledDeltaTime; yield return null; }
+        if (beatAudio != null) beatAudio.PlayOneShot(c, v);
+    }
+
+    /// <summary>
+    /// 暗くなる演出の画像。画像の半分の大きさ = 半径 2r。
+    /// 中心〜 r×darkInner は透明、そこから r まで濃くなり（0 → .32 → .78 → .95）、r より外は .95 で一様
+    /// </summary>
+    Sprite GetDarkSprite()
+    {
+        if (darkSprite != null && Mathf.Approximately(darkSpriteInner, darkInner)) return darkSprite;
+        darkSpriteInner = darkInner;
+        darkSprite = MakeRadialSprite(rr =>
+        {
+            float u = (rr - darkInner) / Mathf.Max(0.01f, 1f - darkInner);
+            if (u <= 0f) return 0f;
+            if (u < 0.55f) return Mathf.Lerp(0f, 0.32f, u / 0.55f);
+            if (u < 0.85f) return Mathf.Lerp(0.32f, 0.78f, (u - 0.55f) / 0.30f);
+            if (u < 1f) return Mathf.Lerp(0.78f, 0.95f, (u - 0.85f) / 0.15f);
+            return 0.95f;
+        });
+        return darkSprite;
+    }
+
+    /// <summary>鼓動の瞬間に縁へ乗せる赤（r×0.6 から外へ濃くなる）</summary>
+    static Sprite GetDarkRingSprite()
+    {
+        if (darkRingSprite != null) return darkRingSprite;
+        darkRingSprite = MakeRadialSprite(rr =>
+        {
+            float u = (rr - 0.6f) / 0.45f;
+            if (u <= 0f) return 0f;
+            if (u < 0.8f) return Mathf.Lerp(0f, 0.667f, u / 0.8f);
+            return Mathf.Lerp(0.667f, 1f, Mathf.Clamp01((u - 0.8f) / 0.2f));
+        });
+        return darkRingSprite;
+    }
+
+    /// <summary>中心からの距離（半径 r を 1 とする。画像の端 = 2）→ 不透明度 の白い丸画像</summary>
+    static Sprite MakeRadialSprite(System.Func<float, float> alphaOf)
+    {
+        const int N = 512;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear,
+            hideFlags = HideFlags.DontSave
+        };
+        var px = new Color32[N * N];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float dx = (x + 0.5f) / N * 2f - 1f, dy = (y + 0.5f) / N * 2f - 1f;
+                float rr = Mathf.Sqrt(dx * dx + dy * dy) * 2f;
+                px[y * N + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(alphaOf(rr)) * 255f));
+            }
+        tex.SetPixels32(px);
+        tex.Apply();
+        var sp = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f));
+        sp.hideFlags = HideFlags.DontSave;
+        return sp;
     }
 
     /// <summary>中心が透明・外周ほど不透明な白のビネット画像（色は Image.color で付ける）</summary>
