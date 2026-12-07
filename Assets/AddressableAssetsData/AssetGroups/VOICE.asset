@@ -14,7 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
   m_GroupName: VOICE
   m_GUID: 0e3e6950f990e624186683a331ad486a
-  m_SerializeEntries: []
+  m_SerializeEntries:
+  - m_GUID: 23901d4bec3eecf40b7a36d82bf34e70
+    m_Address: A
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   m_ReadOnly: 0
   m_Settings: {fileID: 11400000, guid: fe9d99cd1153ef24592c7e965a6bf65e, type: 2}
   m_SchemaSet:
