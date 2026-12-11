@@ -99,7 +99,7 @@
 		{
 			"Id": "ParamCheek",
 			"GroupId": "",
-			"Name": "ダメージ顔"
+			"Name": "照れ"
 		},
 		{
 			"Id": "ParamBodyAngleX",
@@ -141,33 +141,103 @@
 	"Parts": [
 		{
 			"Id": "Part",
-			"Name": "頭部32"
+			"Name": "前髪"
 		},
 		{
-			"Id": "Part5",
-			"Name": "身体12"
+			"Id": "Part8",
+			"Name": "前髪 _4_みつあみ"
+		},
+		{
+			"Id": "Part11",
+			"Name": "顔"
+		},
+		{
+			"Id": "Part17",
+			"Name": "服"
+		},
+		{
+			"Id": "Part23",
+			"Name": "足"
 		},
 		{
 			"Id": "Part2",
-			"Name": "左目"
+			"Name": "前髪_１"
 		},
 		{
 			"Id": "Part3",
-			"Name": "右目"
+			"Name": "前髪 ２"
 		},
 		{
 			"Id": "Part4",
+			"Name": "前髪 _３"
+		},
+		{
+			"Id": "Part5",
+			"Name": "リボン"
+		},
+		{
+			"Id": "Part9",
+			"Name": "左"
+		},
+		{
+			"Id": "Part10",
+			"Name": "右"
+		},
+		{
+			"Id": "Part12",
+			"Name": "涙"
+		},
+		{
+			"Id": "Part13",
+			"Name": "目"
+		},
+		{
+			"Id": "Part16",
 			"Name": "口"
+		},
+		{
+			"Id": "Part18",
+			"Name": "服_上"
+		},
+		{
+			"Id": "Part20",
+			"Name": "腕"
+		},
+		{
+			"Id": "Part24",
+			"Name": "右"
+		},
+		{
+			"Id": "Part25",
+			"Name": "左"
+		},
+		{
+			"Id": "Part6",
+			"Name": "左"
+		},
+		{
+			"Id": "Part7",
+			"Name": "右"
+		},
+		{
+			"Id": "Part14",
+			"Name": "左"
+		},
+		{
+			"Id": "Part15",
+			"Name": "右"
+		},
+		{
+			"Id": "Part19",
+			"Name": "セーラーリボン"
+		},
+		{
+			"Id": "Part21",
+			"Name": "左"
+		},
+		{
+			"Id": "Part22",
+			"Name": "右"
 		}
-	],
-	"CombinedParameters": [
-		[
-			"ParamEyeBallX",
-			"ParamEyeBallY"
-		],
-		[
-			"ParamMouthForm",
-			"ParamMouthOpenY"
-		]
 	]
 }
