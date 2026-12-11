@@ -304,6 +304,7 @@ MonoBehaviour:
     characterImage: {fileID: 0}
     imageRestPos: {x: 0, y: 0}
     switchButton: {fileID: 703379739}
+    dim: {fileID: 0}
   right:
     root: {fileID: 133117565}
     detail: {fileID: 1296929575}
@@ -315,6 +316,7 @@ MonoBehaviour:
     characterImage: {fileID: 0}
     imageRestPos: {x: 0, y: 0}
     switchButton: {fileID: 1676442159}
+    dim: {fileID: 0}
   backButton: {fileID: 470652849}
   titleBackButton: {fileID: 1132650736}
   expandDuration: 0.5
@@ -343,11 +345,15 @@ MonoBehaviour:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+  switchDuration: 0.8
   leftExpandedShiftX: 900
   rightExpandedShiftX: -1000
   leftImageShiftX: -300
   rightImageShiftX: 300
   exitSlideDistance: 600
+  hoverDimAlpha: 0.6
+  hoverFadeDuration: 0.2
+  hoverCenterIgnoreRatio: 0.2
 --- !u!1 &112694677
 GameObject:
   m_ObjectHideFlags: 0
@@ -5661,7 +5667,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6831544244594110183, guid: abf0819a0a5955c4a8eaa968825bed98, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

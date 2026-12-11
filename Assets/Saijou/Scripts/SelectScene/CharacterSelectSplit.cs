@@ -32,6 +32,8 @@ public class CharacterSelectSplit : MonoBehaviour
         // この側が開いているときだけ表示する「反対側へ切り替える」ボタン
         // (Canvas直下に置き、開いた側の反対側の画面端に配置する)
         public Button switchButton;
+
+        [HideInInspector] public Image dim;   // ホバー時に暗くするための黒い膜(自動生成)
     }
 
     [SerializeField] private Side left;
@@ -57,6 +59,11 @@ public class CharacterSelectSplit : MonoBehaviour
 
     [Header("Other Side Exit")]
     [SerializeField] private float exitSlideDistance = 600f;    // 消える側が外へ動く距離
+
+    [Header("Hover Dim (待機中、カーソルがない側を暗くする)")]
+    [SerializeField, Range(0f, 1f)] private float hoverDimAlpha = 0.6f;          // 暗さ(0=変化なし 1=真っ黒)
+    [SerializeField] private float hoverFadeDuration = 0.2f;                     // 暗くなる/戻る時間
+    [SerializeField, Range(0f, 1f)] private float hoverCenterIgnoreRatio = 0.2f; // 画面中央の無視する幅(画面幅に対する割合)
 
     private Side current;
     private bool busy;
@@ -88,6 +95,7 @@ public class CharacterSelectSplit : MonoBehaviour
             side.imageRestPos = side.characterImage.anchoredPosition;
         side.whole = GetOrAdd<CanvasGroup>(side.root.gameObject);
         side.mask = GetOrAdd<RectMask2D>(side.root.gameObject);
+        CreateDim(side);
         CollectTexts(side);
     }
 
@@ -105,6 +113,8 @@ public class CharacterSelectSplit : MonoBehaviour
 
     private void Update()
     {
+        UpdateHoverDim();
+
         if (busy) return;
 
         if (current == null)
@@ -194,6 +204,85 @@ public class CharacterSelectSplit : MonoBehaviour
     {
         if (left.switchButton != null) left.switchButton.gameObject.SetActive(visibleSide == left);
         if (right.switchButton != null) right.switchButton.gameObject.SetActive(visibleSide == right);
+    }
+
+    // ---------- ホバー演出 ----------
+
+    // 左半分にカーソル → 右を暗く / 右半分にカーソル → 左を暗く
+    // 真ん中(hoverCenterIgnoreRatio の範囲)は無視して、どちらも暗くしない
+    private void UpdateHoverDim()
+    {
+        float leftTarget = 0f, rightTarget = 0f;
+
+        bool dialogOpen = ConfirmDialog.Instance != null && ConfirmDialog.Instance.IsOpen;
+        if (!busy && current == null && !dialogOpen &&
+            TryGetPointer(out Vector2 pos) &&
+            pos.x >= 0f && pos.x <= Screen.width && pos.y >= 0f && pos.y <= Screen.height &&
+            !IsPointerOverIgnoredButton(pos))
+        {
+            float nx = pos.x / Screen.width;
+            float half = hoverCenterIgnoreRatio * 0.5f;
+
+            if (nx < 0.5f - half) rightTarget = hoverDimAlpha;        // 左にカーソル → 右(青)を暗く
+            else if (nx > 0.5f + half) leftTarget = hoverDimAlpha;    // 右にカーソル → 左(赤)を暗く
+        }
+
+        FadeDim(left, leftTarget);
+        FadeDim(right, rightTarget);
+    }
+
+    private void FadeDim(Side side, float target)
+    {
+        if (side.dim == null) return;
+        var c = side.dim.color;
+        float step = hoverDimAlpha / Mathf.Max(0.01f, hoverFadeDuration) * Time.unscaledDeltaTime;
+        c.a = Mathf.MoveTowards(c.a, target, step);
+        side.dim.color = c;
+    }
+
+    private static void SetDim(Side side, float alpha)
+    {
+        if (side.dim == null) return;
+        var c = side.dim.color;
+        c.a = alpha;
+        side.dim.color = c;
+    }
+
+    // Root いっぱいに広がる黒い膜を子として作る(クリックは邪魔しない)
+    private static void CreateDim(Side side)
+    {
+        if (side.dim != null) return;
+
+        var go = new GameObject("HoverDim", typeof(RectTransform), typeof(Image));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(side.root, false);
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.SetAsLastSibling();
+
+        var img = go.GetComponent<Image>();
+        img.color = new Color(0f, 0f, 0f, 0f);
+        img.raycastTarget = false;
+        side.dim = img;
+    }
+
+    private static bool TryGetPointer(out Vector2 pos)
+    {
+#if ENABLE_INPUT_SYSTEM
+        var mouse = Mouse.current;
+        if (mouse != null)
+        {
+            pos = mouse.position.ReadValue();
+            return true;
+        }
+        pos = default;
+        return false;
+#else
+        pos = Input.mousePosition;
+        return true;
+#endif
     }
 
     // ---------- 操作 ----------
@@ -433,6 +522,7 @@ public class CharacterSelectSplit : MonoBehaviour
             side.detail.blocksRaycasts = false;
             SetMask(side, 0f);
             SetTextAlpha(side, 1f);
+            SetDim(side, 0f);
         }
         if (backButton != null) backButton.gameObject.SetActive(false);
         ShowSwitchButton(null);
