@@ -11,6 +11,7 @@ using UnityEngine.InputSystem;
 /// 左右2分割のキャラ選択。
 /// Root の大きさは変えず、RectMask2D の Padding だけで「見える範囲」を動かす。
 /// 選ぶと、選んだ側のマスクが画面全体まで開き、反対側は大きさを変えずに横へ移動して消える。
+/// 開いている間は、画面端の「切り替えボタン」で反対側へ直接移れる(止まらずスライドで入れ替わる)。
 /// </summary>
 public class CharacterSelectSplit : MonoBehaviour
 {
@@ -27,10 +28,14 @@ public class CharacterSelectSplit : MonoBehaviour
 
         public RectTransform characterImage;        // 空なら、Root直下の「CharacterImage」を自動で探す
         [HideInInspector] public Vector2 imageRestPos;
+
+        // この側が開いているときだけ表示する「反対側へ切り替える」ボタン
+        // (Canvas直下に置き、開いた側の反対側の画面端に配置する)
+        public Button switchButton;
     }
 
-    [SerializeField] private Side left;    // 娘
-    [SerializeField] private Side right;   // 母
+    [SerializeField] private Side left;
+    [SerializeField] private Side right;
     [SerializeField] private Button backButton;
     [SerializeField] private Button titleBackButton;   // 待機中だけ表示するタイトルへ戻るボタン
 
@@ -39,13 +44,16 @@ public class CharacterSelectSplit : MonoBehaviour
     [SerializeField] private float detailFadeDuration = 0.3f;
     [SerializeField] private AnimationCurve ease = AnimationCurve.EaseInOut(0, 0, 1, 1);
 
+    [Header("Switch (反対側への切り替え)")]
+    [SerializeField] private float switchDuration = 0.8f;   // 止まらず1回で入れ替える時間
+
     [Header("Expanded Offset")]
-    [SerializeField] private float leftExpandedShiftX = 0f;     // 娘が広がったときの横ずれ(プラスで右)
-    [SerializeField] private float rightExpandedShiftX = 0f;    // 母が広がったときの横ずれ(マイナスで左)
+    [SerializeField] private float leftExpandedShiftX = 0f;     // 左が広がったときの横ずれ(プラスで右)
+    [SerializeField] private float rightExpandedShiftX = 0f;    // 右が広がったときの横ずれ(マイナスで左)
 
     [Header("Character Image Shift (Rootとは別に、絵だけ動かす量)")]
-    [SerializeField] private float leftImageShiftX = 0f;     // 娘を選んだとき、娘の絵をずらす量(プラスで右)
-    [SerializeField] private float rightImageShiftX = 80f;   // 母を選んだとき、母の絵をずらす量(プラスで右)
+    [SerializeField] private float leftImageShiftX = 0f;     // 左を選んだとき、左の絵をずらす量(プラスで右)
+    [SerializeField] private float rightImageShiftX = 80f;   // 右を選んだとき、右の絵をずらす量(プラスで右)
 
     [Header("Other Side Exit")]
     [SerializeField] private float exitSlideDistance = 600f;    // 消える側が外へ動く距離
@@ -66,6 +74,8 @@ public class CharacterSelectSplit : MonoBehaviour
         Setup(right);
 
         if (backButton != null) backButton.onClick.AddListener(Back);
+        if (left.switchButton != null) left.switchButton.onClick.AddListener(SwitchSide);
+        if (right.switchButton != null) right.switchButton.onClick.AddListener(SwitchSide);
     }
 
     private void Setup(Side side)
@@ -89,6 +99,8 @@ public class CharacterSelectSplit : MonoBehaviour
     private void OnDestroy()
     {
         if (backButton != null) backButton.onClick.RemoveListener(Back);
+        if (left.switchButton != null) left.switchButton.onClick.RemoveListener(SwitchSide);
+        if (right.switchButton != null) right.switchButton.onClick.RemoveListener(SwitchSide);
     }
 
     private void Update()
@@ -177,6 +189,13 @@ public class CharacterSelectSplit : MonoBehaviour
         if (titleBackButton != null) titleBackButton.gameObject.SetActive(visible);
     }
 
+    // visibleSide の切り替えボタンだけ表示する。null なら両方隠す
+    private void ShowSwitchButton(Side visibleSide)
+    {
+        if (left.switchButton != null) left.switchButton.gameObject.SetActive(visibleSide == left);
+        if (right.switchButton != null) right.switchButton.gameObject.SetActive(visibleSide == right);
+    }
+
     // ---------- 操作 ----------
 
     private void Select(Side chosen)
@@ -191,7 +210,87 @@ public class CharacterSelectSplit : MonoBehaviour
         StartCoroutine(CloseRoutine());
     }
 
+    // 開いている側から、反対側の詳細へ直接切り替える
+    private void SwitchSide()
+    {
+        if (busy || current == null) return;
+        StartCoroutine(SwitchRoutine());
+    }
+
     // ---------- 演出 ----------
+
+    // 2分割には戻らず、1本の動きで「今の側が外へ出ながら、反対側が入ってくる」
+    private IEnumerator SwitchRoutine()
+    {
+        busy = true;
+        Side from = current;
+        Side to = from == left ? right : left;
+
+        float fromDir = from == left ? -1f : 1f;   // 出ていく向き(Applyの「反対側」と同じ規則)
+        float toDir = to == left ? -1f : 1f;       // 入ってくる側が待機していた向き
+        float fromShift = from == right ? rightExpandedShiftX : leftExpandedShiftX;
+        float toShift = to == right ? rightExpandedShiftX : leftExpandedShiftX;
+        float fromImgShift = from == right ? rightImageShiftX : leftImageShiftX;
+        float toImgShift = to == right ? rightImageShiftX : leftImageShiftX;
+
+        Vector2 fromStart = from.restPos + new Vector2(fromShift, 0f);
+        Vector2 fromEnd = from.restPos + new Vector2(fromDir * exitSlideDistance, 0f);
+        Vector2 toStart = to.restPos + new Vector2(toDir * exitSlideDistance, 0f);
+        Vector2 toEnd = to.restPos + new Vector2(toShift, 0f);
+
+        ShowSwitchButton(null);
+        from.detail.interactable = false;
+        from.detail.blocksRaycasts = false;
+
+        // 入ってくる側：マスクを全開にして、ラベル文字は消した状態から始める
+        to.mask.enabled = true;
+        SetTextAlpha(to, 0f);
+
+        void Step(float u)
+        {
+            // 位置：出る側は外へ、入る側は定位置へ(同時に動かす)
+            from.root.anchoredPosition = Vector2.LerpUnclamped(fromStart, fromEnd, u);
+            to.root.anchoredPosition = Vector2.LerpUnclamped(toStart, toEnd, u);
+
+            // 動いたあとにマスクを画面全体へ合わせ直す(動いても見える範囲が画面からずれない)
+            SetMask(from, 1f);
+            SetMask(to, 1f);
+
+            // 全体のフェード
+            from.whole.alpha = 1f - u;
+            to.whole.alpha = u;
+
+            // 説明部分：出る側は前半で消え、入る側は後半で現れる(動きは止めない)
+            from.detail.alpha = 1f - Mathf.Clamp01(u / 0.4f);
+            to.detail.alpha = Mathf.Clamp01((u - 0.6f) / 0.4f);
+
+            // 絵のずらし量
+            if (from.characterImage != null)
+                from.characterImage.anchoredPosition = from.imageRestPos + new Vector2(fromImgShift * (1f - u), 0f);
+            if (to.characterImage != null)
+                to.characterImage.anchoredPosition = to.imageRestPos + new Vector2(toImgShift * u, 0f);
+        }
+
+        for (float t = 0f; t < switchDuration; t += Time.unscaledDeltaTime)
+        {
+            Step(ease.Evaluate(t / switchDuration));
+            yield return null;
+        }
+        Step(1f);
+
+        // 後始末：出ていった側は「選ばれていない側」の待機状態に戻す
+        SetMask(from, 0f);
+        from.mask.enabled = false;
+        SetTextAlpha(from, 1f);
+        from.detail.alpha = 0f;
+
+        to.detail.interactable = true;
+        to.detail.blocksRaycasts = true;
+
+        current = to;
+        ShowSwitchButton(to);
+        busy = false;
+    }
 
     private IEnumerator OpenRoutine(Side chosen)
     {
@@ -219,6 +318,7 @@ public class CharacterSelectSplit : MonoBehaviour
         chosen.detail.blocksRaycasts = true;
 
         if (backButton != null) backButton.gameObject.SetActive(true);
+        ShowSwitchButton(chosen);
         busy = false;
     }
 
@@ -233,6 +333,7 @@ public class CharacterSelectSplit : MonoBehaviour
         chosen.detail.interactable = false;
         chosen.detail.blocksRaycasts = false;
         if (backButton != null) backButton.gameObject.SetActive(false);
+        ShowSwitchButton(null);
 
         yield return Fade(chosen.detail, 0f, detailFadeDuration);
 
@@ -287,13 +388,13 @@ public class CharacterSelectSplit : MonoBehaviour
         // Vector4(left, bottom, right, top)
         if (side == left)
         {
-            // 娘：左端?中央 → 左端?右端
+            // 左：左端?中央 → 左端?右端
             float visibleRight = Mathf.Lerp(mid, canvasR, open);
             side.mask.padding = new Vector4(0f, 0f, r.xMax - visibleRight, 0f);
         }
         else
         {
-            // 母：中央?右端 → 左端?右端
+            // 右：中央?右端 → 左端?右端
             float visibleLeft = Mathf.Lerp(mid, canvasL, open);
             side.mask.padding = new Vector4(visibleLeft - r.xMin, 0f, 0f, 0f);
         }
@@ -334,6 +435,7 @@ public class CharacterSelectSplit : MonoBehaviour
             SetTextAlpha(side, 1f);
         }
         if (backButton != null) backButton.gameObject.SetActive(false);
+        ShowSwitchButton(null);
         SetTitleButton(true);
     }
 
