@@ -1,0 +1,22 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "パーツ分け母_清書ver 2.moc3",
+		"Textures": [
+			"パーツ分け母_清書ver 2.1024/texture_00.png"
+		],
+		"DisplayInfo": "パーツ分け母_清書ver 2.cdi3.json"
+	},
+	"Groups": [
+		{
+			"Target": "Parameter",
+			"Name": "EyeBlink",
+			"Ids": []
+		},
+		{
+			"Target": "Parameter",
+			"Name": "LipSync",
+			"Ids": []
+		}
+	]
+}
