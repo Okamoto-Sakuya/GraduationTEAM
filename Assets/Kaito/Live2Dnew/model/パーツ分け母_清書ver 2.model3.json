@@ -1,11 +1,11 @@
 {
 	"Version": 3,
 	"FileReferences": {
-		"Moc": "L2D_Test.moc3",
+		"Moc": "パーツ分け母_清書ver 2.moc3",
 		"Textures": [
-			"L2D_Test.2048/texture_00.png"
+			"パーツ分け母_清書ver 2.1024/texture_00.png"
 		],
-		"DisplayInfo": "L2D_Test.cdi3.json"
+		"DisplayInfo": "パーツ分け母_清書ver 2.cdi3.json"
 	},
 	"Groups": [
 		{
