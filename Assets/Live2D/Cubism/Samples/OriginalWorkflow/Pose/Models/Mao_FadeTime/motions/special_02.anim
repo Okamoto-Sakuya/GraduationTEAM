@@ -16640,5 +16640,5 @@ AnimationClip:
     data: 
     objectReferenceParameter: {fileID: 0}
     floatParameter: 0
-    intParameter: 64016
+    intParameter: 64028
     messageOptions: 1
