@@ -62,6 +62,11 @@ public class ScenarioPlayer : MonoBehaviour
         loader.SetStory(SceneFlow.StageIndex);
         int firstId = startId;
 
+//#if UNITY_EDITOR
+//        InfoWindowManager.Instance.ResetSeen();   // エディタ再生のたびに既読をリセット
+//#endif
+//        InfoWindowManager.TryTrigger("GameStart");
+
         // 他のシーンから戻ってきた場合は、保存してあるCSVと位置から再開する
         if (ScenarioResume.TryConsume(out string storyName, out int resumeId))
         {
