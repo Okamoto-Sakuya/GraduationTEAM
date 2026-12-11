@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 403ae2dd693bb1d4b924f6b8d206b053, type: 3}
   m_Name: Mao_FadeTime.fadeMotionList
   m_EditorClassIdentifier: 
-  MotionInstanceIds: 16f600003ef900005607010000fa0000b2ff0000860201001cfa000078fb0000
+  MotionInstanceIds: 04f6000028f9000040070100eaf9000098ff00006c02010006fa000062fb0000
   CubismFadeMotionObjects:
   - {fileID: 11400000, guid: b70aaf5b3d9fd134da8c96d56310741f, type: 2}
   - {fileID: 11400000, guid: e6aae6b5e7d75f04abb4ee54e52f6920, type: 2}
