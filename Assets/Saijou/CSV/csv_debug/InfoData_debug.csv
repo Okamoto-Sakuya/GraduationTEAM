@@ -1,0 +1,5 @@
+﻿id,trigger,once,page,title,body,image
+"tutorial_basic	",GameStart,TRUE,1,基本操作,ノードをドラッグして配置します。,tutorial_01
+tutorial_basic,,,2,接続のしかた,"ノードの出力端子から入力端子へドラッグすると接続できます。	",tutorial_02
+tutorial_basic,,,3,実行してみよう,画面右上の実行ボタンで処理が始まります。,
+node_add,NodeFirst_Add,TRUE,1,,,node_add
