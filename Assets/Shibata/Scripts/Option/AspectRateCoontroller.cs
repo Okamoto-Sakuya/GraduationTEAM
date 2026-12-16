@@ -40,6 +40,11 @@ public class AspectRateCoontroller : MonoBehaviour
         {
             Debug.Log("W" + currentWidth + "*H" + currentHeight);
         }
+
+        if (Input.GetKeyDown(KeyCode.N))
+        {
+            SceneManager.LoadScene("Test01");
+        }
     }
 
     //============================================================

@@ -8,8 +8,10 @@ public class MouseSensController : MonoBehaviour
     [SerializeField]
     RectTransform cursor;
 
+    float add = 100.0f;
+
     void Update()
     {
-        OptionManager.mouseSens = sensSlider.value;
+        OptionManager.mouseSens = sensSlider.value * add;
     }
 }
