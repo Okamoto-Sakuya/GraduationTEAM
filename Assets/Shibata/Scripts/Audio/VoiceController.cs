@@ -22,8 +22,6 @@ public class VoiceController : MonoBehaviour
     public enum VoiceType
     {
         A,
-        B,
-        C
     }
 
     //============================================================

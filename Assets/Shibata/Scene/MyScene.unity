@@ -129,7 +129,6 @@ GameObject:
   m_Component:
   - component: {fileID: 39963974}
   - component: {fileID: 39963976}
-  - component: {fileID: 39963975}
   m_Layer: 5
   m_Name: MouseSensSetter
   m_TagString: Untagged
@@ -160,20 +159,6 @@ RectTransform:
   m_AnchoredPosition: {x: 324, y: -117}
   m_SizeDelta: {x: 480, y: 80}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &39963975
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 39963973}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc0d51182e4d70747a10009c31f55356, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MouseSensController
-  sensSlider: {fileID: 39963976}
-  cursor: {fileID: 1747624648}
 --- !u!114 &39963976
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4205,6 +4190,7 @@ GameObject:
   - component: {fileID: 1199780773}
   - component: {fileID: 1199780774}
   - component: {fileID: 1199780775}
+  - component: {fileID: 1199780776}
   m_Layer: 0
   m_Name: OptionManager
   m_TagString: Untagged
@@ -4287,6 +4273,20 @@ MonoBehaviour:
   - image: {fileID: 2143563929}
   - image: {fileID: 65547273}
   resolutionText: {fileID: 2146302087}
+--- !u!114 &1199780776
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1199780771}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fc0d51182e4d70747a10009c31f55356, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MouseSensController
+  sensSlider: {fileID: 39963976}
+  cursor: {fileID: 1747624648}
 --- !u!1 &1304860944
 GameObject:
   m_ObjectHideFlags: 0
