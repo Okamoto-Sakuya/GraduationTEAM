@@ -190,7 +190,7 @@ public class TitleButtonManager : MonoBehaviour
         // 【演出追加】タイトル→図鑑 遷移演出
         //   （例：フェードアウト→フェードイン、スライド）
 
-        HideObject(titleScreen);
+       // HideObject(titleScreen);
         ShowObject(zukanPanel);
     }
 
@@ -202,7 +202,7 @@ public class TitleButtonManager : MonoBehaviour
         // 【演出追加】タイトル→設定 遷移演出
         //   （例：フェードアウト→フェードイン、スライド）
 
-        HideObject(titleScreen);
+        //HideObject(titleScreen);
         ShowObject(settingScreen);
     }
 
