@@ -82,6 +82,11 @@
 			"Name": "左眉　変形"
 		},
 		{
+			"Id": "Param2",
+			"GroupId": "",
+			"Name": "リボン"
+		},
+		{
 			"Id": "ParamBrowRForm",
 			"GroupId": "",
 			"Name": "右眉　変形"
@@ -117,11 +122,6 @@
 			"Name": "体の回転 Z"
 		},
 		{
-			"Id": "ParamBreath",
-			"GroupId": "",
-			"Name": "呼吸"
-		},
-		{
 			"Id": "ParamHairFront",
 			"GroupId": "",
 			"Name": "髪揺れ　前"
@@ -132,9 +132,24 @@
 			"Name": "髪揺れ　横"
 		},
 		{
+			"Id": "ParamBreath",
+			"GroupId": "",
+			"Name": "呼吸"
+		},
+		{
 			"Id": "ParamHairBack",
 			"GroupId": "",
 			"Name": "髪揺れ　後"
+		},
+		{
+			"Id": "Param",
+			"GroupId": "",
+			"Name": "ダメージ顔左右"
+		},
+		{
+			"Id": "Param3",
+			"GroupId": "",
+			"Name": "リボン"
 		}
 	],
 	"ParameterGroups": [],
