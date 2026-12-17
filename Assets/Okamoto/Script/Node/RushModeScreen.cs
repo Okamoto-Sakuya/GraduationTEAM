@@ -80,6 +80,7 @@ public class RushModeScreen : MonoBehaviour
 
     [Header("画像差し替え（空欄なら仮の図形のまま。画像は Texture Type を Sprite (2D and UI) に）")]
     public Sprite backgroundSprite;                      // 背景（画面全体 1920×1080 に引き伸ばし）
+    public Color backgroundColor = Color.white;          // 背景画像にかける色（暗くしたいときは (0.5,0.5,0.5) など。白 = そのまま）
     public Sprite armSprite;                             // 腕の回収点（今は ▼）
     public Sprite legSprite;                             // 足の回収点（今は ▲）
     public Vector2 limbIconSize = new Vector2(78, 78);   // 回収点の画像サイズ（px）
@@ -106,6 +107,10 @@ public class RushModeScreen : MonoBehaviour
     public HiganbanaLimbs.Direction bloomDirection = HiganbanaLimbs.Direction.FromTip;   // FromTip = 指先・つま先から / FromRoot = 付け根から
     public Sprite baseNoLimbsSprite;                     // 四肢を消した人体図。空欄なら Resources の base_no_limbs
     public Sprite[] limbSprites = new Sprite[4];         // 手足の切り抜き（左腕・右腕・左足・右足 の順。画面上の左右）。空欄なら Resources の limb_*
+    public Vector2[] bloomOffsets = new Vector2[4];      // 彼岸花（花・脈・火の粉）の出る位置のずらし量（px。左腕・右腕・左足・右足 の順。右・上が正）。手足の画像は動かさない
+    public Vector2[] bloomScales = { Vector2.one, Vector2.one, Vector2.one, Vector2.one };   // 彼岸花の出る範囲の大きさ（倍率 x=横 y=縦。左腕・右腕・左足・右足 の順）。手足の絵の中心を基準に広がる。花・脈・火の粉の大きさも一緒に変わる
+    public Vector2[] bloomScalePivots = { new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f) };   // 広げるときの基準点（手足の絵がある範囲の中での位置 0?1。(0.5,0.5)=手足の中心 / 付け根側にすると指先・つま先の方向へ伸びる）
+    public float[] bloomRotations = new float[4];        // 彼岸花の出る範囲の向き（度。左腕・右腕・左足・右足 の順。プラス = 反時計回り）。基準点を中心に回る
     public Sprite flowerSheet;                           // 花の画像（flower_bloom_sheet.png をドラッグ）。空欄なら Resources の flower_bloom_sheet
     public HiganbanaLimbs.Settings bloomSettings = new HiganbanaLimbs.Settings();   // 咲く速さ・花の大きさ・密度・脈・火の粉
 
@@ -253,6 +258,42 @@ public class RushModeScreen : MonoBehaviour
     public int rankScoreA = 45000;
     public int rankScoreB = 30000;
     public int rankScoreC = 15000;
+
+    [Header("ノード回収時の背景演出（成功 = 背景が明るくなる / 失敗 = 背景が赤くなる。今ある演出はそのまま）")]
+    public bool collectBgEffect = true;                  // false = 背景演出を出さない
+    public Color successBgColor = new Color(1f, 1f, 1f, 0.35f);   // 成功（良性ノードの回収）：背景に重ねる明るい色。α が最大の濃さ
+    public Color[] failBgColors =                         // 失敗（悪性ノードの回収）：どの部位に当たったかで色分け（左腕・右腕・左足・右足 の順）。α が最大の濃さ
+    {
+        new Color(0.95f, 0.05f, 0.10f, 0.55f),   // 左腕：赤
+        new Color(0.90f, 0.10f, 0.50f, 0.55f),   // 右腕：赤紫
+        new Color(1.00f, 0.35f, 0.05f, 0.55f),   // 左足：橙
+        new Color(0.55f, 0.05f, 0.35f, 0.60f),   // 右足：暗い紫
+    };
+    public CollectColorCircles circleGroup;             // 色を変える場所（空オブジェクトに CollectColorCircles をつけ、子に 2D の Circle を置く）。空欄ならシーンから自動で探す
+    public bool collectBgOverlay = false;                // true = 画面全体に色の板を重ねて光らせる（旧方式。通常は false）
+    public float collectFlashSeconds = 0.9f;             // 光り始めてから消えるまでの秒数
+    [Range(0f, 0.9f)] public float collectFlashHold = 0.3f;   // 光り始めてから、この割合の間は一番濃いまま保つ（残りでなめらかに消える）
+    public float collectFlashBoost = 1.8f;               // 色の濃さの倍率（上の色の A に掛かる。1 を超えても最大は不透明。光が弱く見えるときに上げる）
+    [Range(0.05f, 1f)] public float circleSoftness = 0.7f;   // Circle の縁のぼかし幅（Circle の半径に対する割合。大きいほど縁がなくなり、丸く見えない）
+    public float circleGlowGain = 2f;                    // 光るときの明るさ（背景の絵の色にこの倍率を掛ける。大きいほど強く光る）
+    [Range(0f, 1f)] public float circleBrightLow = 0.08f;    // 背景の明るさがこれ以下の所（暗い所）は光らない
+    [Range(0f, 1f)] public float circleBrightHigh = 0.45f;   // 背景の明るさがこれ以上の所（花など）は、しっかり光る（間はなめらか）
+    public bool circleAlwaysShow = false;                // 確認用：true = Circle の範囲を、光っていないときも薄い赤で出しておく（位置・大きさの確認に）
+
+    [Header("SAN 値のノイズ（SAN が減るほど、文字化け・顔のノイズが多く強くなる）")]
+    public bool sanNoise = true;                         // false = ノイズなし
+    [Range(0f, 1f)] public float sanNoiseStartRatio = 0.7f;   // SAN がこの割合を下回るとノイズが出始める（1 = 最大 SAN から。0 = ノイズなし）
+    public float sanNoiseMinPerSecond = 0.3f;            // ノイズが出始めたとき、1 秒あたりに起きる回数
+    public float sanNoiseMaxPerSecond = 4f;              // SAN が 0 のときの、1 秒あたりに起きる回数
+    public float sanNoiseMinSeconds = 0.06f;             // 1 回のノイズの長さ（最短・SAN が高いとき）
+    public float sanNoiseMaxSeconds = 0.30f;             // 1 回のノイズの長さ（最長・SAN が低いとき）
+    [Range(0f, 1f)] public float garbleMinRate = 0.15f;  // 文字化けする文字の割合（ノイズが弱いとき）
+    [Range(0f, 1f)] public float garbleMaxRate = 0.75f;  // 文字化けする文字の割合（ノイズが強いとき）
+    public string garbleChars = "縺繧繝ｮ蜿荳蛻譁蟄怜喧縺ｾ繧ｹ■□▲▽◆◇＃＠※￥％＆";   // 化けた文字に使う文字
+    public Vector2 faceNoiseOffset = new Vector2(0f, 200f);   // 顔のノイズの位置（人体図の中心から px。右・上が正）
+    public Vector2 faceNoiseSize = new Vector2(200f, 150f);   // 顔のノイズの範囲の大きさ（px）
+    public int faceNoiseMaxBars = 10;                    // 顔に出るノイズの帯の最大数（SAN が低いほど増える）
+    [Range(0f, 1f)] public float faceNoiseAlpha = 0.6f;  // 顔のノイズの濃さ
 
     [Header("危険演出（ダメージで一瞬赤く／欠損すると外周から中心へ徐々に赤くなる）")]
     public Color damageFlashColor = new Color(0.85f, 0f, 0f, 0.85f);   // ダメージを受けたときの一瞬の色。α が最大時の濃さ
@@ -543,6 +584,24 @@ public class RushModeScreen : MonoBehaviour
     Image[] crossBars;
     float crossTime; Vector2 crossPos;                     // 一瞬だけ出す ?（ルール3・5）
 
+    // ノード回収時の背景演出
+    Image collectBg;
+    class FlashCircle { public Image img; public float maxAlpha; }
+    readonly List<FlashCircle> flashCircles = new List<FlashCircle>();
+    float circleStrength = 1f;
+    int debugFlashIndex;
+    Color collectBgColor;
+    float collectBgTime = 999f;
+
+    // SAN ノイズ
+    class GarbleState { public string orig, shown; public float nextRoll; }
+    readonly List<Text> garbleTexts = new List<Text>();
+    readonly HashSet<Text> glitchActive = new HashSet<Text>();
+    readonly Dictionary<Text, GarbleState> garbled = new Dictionary<Text, GarbleState>();
+    float glitchLeft, glitchLevel;
+    RectTransform faceRoot;
+    readonly List<Image> faceBars = new List<Image>();
+
     // 危険演出
     Image dangerVignette;   // 欠損でじわじわ広がる赤
     Image flashVignette;    // ダメージの一瞬の赤
@@ -681,6 +740,21 @@ public class RushModeScreen : MonoBehaviour
             Debug.Log("[デバッグ] M キー：全部位の HP を 1 にしました");
         }
 
+        // デバッグ：N キーで SAN を最大の 2 割ぶん減らす（ノイズの確認用）
+        if (debugKeys && DebugSanDownPressed() && CurrentPhase != Phase.GameOver && CurrentPhase != Phase.Clear)
+        {
+            san = Mathf.Max(0f, san - maxSan * 0.2f);
+            Debug.Log($"[デバッグ] N キー：SAN {san:0}/{maxSan:0}");
+        }
+
+        // デバッグ：B キーで、ノード回収時の背景演出を順番に出す（成功 → 左腕 → 右腕 → 左足 → 右足 の失敗色）
+        if (debugKeys && DebugFlashPressed() && CurrentPhase != Phase.GameOver && CurrentPhase != Phase.Clear)
+        {
+            int i = debugFlashIndex++ % 5;
+            Debug.Log($"[デバッグ] B キー：回収演出 {(i == 0 ? "成功" : "失敗（" + new[] { "左腕", "右腕", "左足", "右足" }[i - 1] + "）")}");
+            ApplyCollectFlash(i != 0, Mathf.Max(0, i - 1));
+        }
+
         // 安全装置：全部位が欠損しているのにズームが動いていなければ、リザルトへ
         if (gameOverPending && !zoomRunning && CurrentPhase != Phase.GameOver) { gameOverPending = false; GameOver(); }
 
@@ -691,6 +765,8 @@ public class RushModeScreen : MonoBehaviour
         UpdateViolationVisuals();
         UpdateStatus();
         UpdateDanger(Time.unscaledDeltaTime);   // ゲームオーバー中（timeScale=0）も動かす
+        UpdateCollectBg(Time.unscaledDeltaTime);
+        UpdateSanNoise(Time.unscaledDeltaTime);
     }
 
     // ======================= 編集用プレビュー（非再生中） =======================
@@ -744,6 +820,10 @@ public class RushModeScreen : MonoBehaviour
         if (canvas != null)
             foreach (var t in canvas.GetComponentsInChildren<Transform>(true))
                 t.gameObject.hideFlags = HideFlags.DontSave;
+#if UNITY_EDITOR
+        // Canvas の拡縮が決まったあとで、Circle の目印を合わせ直す
+        UnityEditor.EditorApplication.delayCall += () => { if (this != null && !Application.isPlaying) RefreshCirclePreview(); };
+#endif
     }
 
     void DestroyPreview()
@@ -761,6 +841,7 @@ public class RushModeScreen : MonoBehaviour
 
     void ClearBuiltState()
     {
+        garbleTexts.Clear(); glitchActive.Clear(); garbled.Clear(); faceBars.Clear(); faceRoot = null; glitchLeft = 0f; collectBgTime = 999f; flashCircles.Clear(); collectBg = null; circleHolder = null;
         hardnessButtons.Clear();
         limbs.Clear();
         lines.Clear();
@@ -923,7 +1004,17 @@ public class RushModeScreen : MonoBehaviour
         root.gameObject.AddComponent<RectMask2D>();
         UIShapes.CreateImage(root, "Background", Vector2.zero, new Vector2(1920, 1080),
                              backgroundSprite != null ? backgroundSprite : UIShapes.White,
-                             backgroundSprite != null ? Color.white : Color.black);
+                             backgroundSprite != null ? backgroundColor : Color.black);
+        // ノード回収時の背景演出（背景のすぐ上。普段は透明）
+        if (collectBgOverlay)
+        {
+            collectBg = UIShapes.CreateImage(root, "CollectBgFlash", Vector2.zero, new Vector2(1920, 1080), UIShapes.White, Color.clear);
+            collectBg.raycastTarget = false;
+            collectBg.enabled = false;
+        }
+        // 目印の Circle と同じ位置に、回収時に光る画像を作る。Canvas の拡縮（CanvasScaler）が決まってから作るので、再生中は次のフレームで
+        if (Application.isPlaying) StartCoroutine(BuildCirclesNextFrame());
+        else BuildCollectCircles();
 
         // ノードの見た目（RushModeNode が参照）
         RushModeNode.GoodSprite = nodeGoodSprite;
@@ -933,6 +1024,17 @@ public class RushModeScreen : MonoBehaviour
 
         centerImage = UIShapes.CreateImage(root, "CenterImage", centerOffset, centerSize, centerSprite, Color.white);
         centerImage.preserveAspect = preserveAspect;
+
+        // 顔のノイズ（SAN が低いとき、人体図の顔のあたりに出る帯）
+        faceRoot = UIShapes.CreateRect(centerImage.transform.parent, "FaceNoise", centerOffset + faceNoiseOffset, faceNoiseSize);
+        faceRoot.gameObject.AddComponent<RectMask2D>();
+        for (int i = 0; i < Mathf.Max(1, faceNoiseMaxBars); i++)
+        {
+            var bar = UIShapes.CreateImage(faceRoot, "Bar", Vector2.zero, new Vector2(100, 8), UIShapes.White, Color.clear);
+            bar.raycastTarget = false;
+            bar.enabled = false;
+            faceBars.Add(bar);
+        }
         if (centerSprite == null)
         {
             centerImage.sprite = UIShapes.White;
@@ -1197,6 +1299,7 @@ public class RushModeScreen : MonoBehaviour
                                         new Color(0.88f, 0.84f, 0.82f, 0.38f), TextAnchor.MiddleCenter,
                                         Vector2.zero, new Vector2(52, 94), new Vector2(0.5f, 0.5f));
             t.lineSpacing = 0.95f;
+            garbleTexts.Add(t);
         }
 
         Vector2 barPos = new Vector2(0, isArm ? 52 : -52);
@@ -1454,6 +1557,8 @@ public class RushModeScreen : MonoBehaviour
         hintText = UIShapes.CreateText(uiLayer, "Hint", "", font, 22, InvalidCol, TextAnchor.LowerLeft,
                                        Vector2.zero, new Vector2(400, 30), new Vector2(0f, 0f));
         hintText.gameObject.AddComponent<Outline>().effectColor = Color.black;
+
+        garbleTexts.Add(scoreText); garbleTexts.Add(timerText); garbleTexts.Add(statusText); garbleTexts.Add(gaugeText);
 
         SelectHardness(1);
         SetRouteInteractable(false);
@@ -2507,6 +2612,7 @@ public class RushModeScreen : MonoBehaviour
             spawnLog?.SetResult(r, "回収" + note);
         }
         StartCoroutine(Pop(limb.root));
+        TriggerCollectBg(bad, limb);   // 背景演出：成功 = 明るく / 失敗 = 部位ごとの赤
 
         if (damage > 0f) Damage(limb, damage);   // 最後に（欠損 → ゲームオーバーでもログが残るように）
     }
@@ -2575,6 +2681,7 @@ public class RushModeScreen : MonoBehaviour
         // 寄せる対象：人体・線・ノードなど「ゲーム世界」のレイヤー（UI・赤い縁取りは動かさない）
         var targets = new List<RectTransform> { lineLayer, drawnLayer, limbLayer, nodeLayer };
         if (centerImage != null) targets.Add(centerImage.rectTransform);
+        if (faceRoot != null) targets.Add(faceRoot);   // 顔のノイズも一緒に寄る
         if (live2dView != null) targets.Add(live2dView.rectTransform);   // Live2D も一緒に寄る
         var basePos = targets.Select(t => t.anchoredPosition).ToList();
         var baseScale = targets.Select(t => t.localScale).ToList();
@@ -2662,6 +2769,35 @@ public class RushModeScreen : MonoBehaviour
         {
             if (limb == null) continue;
             limb.bloomLayer = HiganbanaLimbs.CreateContainer(parent, "Bloom_" + HiganbanaLimbs.KeyOf(limb.name), fitted);
+            if (limb.bloomLayer != null)   // 花の位置のずらし（Inspector の Bloom Offsets）
+            {
+                int bi = System.Array.IndexOf(order, limb);
+                if (limb.limbImage != null) ScaleAbout(limb.bloomLayer, BloomScaleOf(bi), BloomRotOf(bi), PivotWorld(limb.limbImage, bi));   // 範囲の大きさ（手足の絵のある範囲の、基準点から広げる）
+                if (bloomOffsets != null && bi >= 0 && bi < bloomOffsets.Length) limb.bloomLayer.anchoredPosition += bloomOffsets[bi];
+            }
+        }
+
+        // 非再生中だけ：彼岸花の出る位置の目安（手足の絵を赤く重ねる）。Bloom Offsets を変えるとシーン上で動く
+        if (!Application.isPlaying)
+        {
+            for (int i = 0; i < order.Length; i++)
+            {
+                var limb = order[i];
+                if (limb == null || limb.limbImage == null || limb.limbImage.sprite == null) continue;
+                var go = new GameObject("BloomPreview_" + HiganbanaLimbs.KeyOf(limb.name), typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(parent, false);
+                var im = go.GetComponent<Image>();
+                im.raycastTarget = false;
+                im.sprite = limb.limbImage.sprite;
+                im.color = new Color(1f, 0.15f, 0.2f, 0.55f);
+                var src = limb.limbImage.rectTransform;
+                var dst = im.rectTransform;
+                dst.anchorMin = src.anchorMin; dst.anchorMax = src.anchorMax; dst.pivot = src.pivot;
+                dst.sizeDelta = src.sizeDelta; dst.localRotation = src.localRotation; dst.localScale = src.localScale;
+                Vector2 off = bloomOffsets != null && i < bloomOffsets.Length ? bloomOffsets[i] : Vector2.zero;
+                ScaleAbout(dst, BloomScaleOf(i), BloomRotOf(i), PivotWorld(src, i, limb.limbImage.sprite));
+                dst.anchoredPosition += off;
+            }
         }
 
         // 花 1 輪のシート（24 コマ）… 画像 1 枚をコードで切り分ける
@@ -2673,6 +2809,79 @@ public class RushModeScreen : MonoBehaviour
             if (bloomFrames == null)
                 Debug.LogWarning("[彼岸花] 花の画像がありません。Inspector の Flower Sheet に flower_bloom_sheet.png を入れてください");
         }
+    }
+
+    Vector2 BloomScaleOf(int i)
+    {
+        Vector2 v = bloomScales != null && i >= 0 && i < bloomScales.Length ? bloomScales[i] : Vector2.one;
+        return new Vector2(v.x > 0.01f ? v.x : 1f, v.y > 0.01f ? v.y : 1f);
+    }
+
+    static Vector3 CenterWorld(RectTransform rt) => rt.TransformPoint(rt.rect.center);
+
+    Vector3 PivotWorld(Graphic g, int i) => PivotWorld(g.rectTransform, i, (g as Image)?.sprite);
+
+    /// <summary>広げるときの基準点（ワールド座標）。手足の絵の「絵がある範囲」の中の、bloomScalePivots の位置</summary>
+    Vector3 PivotWorld(RectTransform rt, int i, Sprite sp)
+    {
+        Vector2 pv = bloomScalePivots != null && i >= 0 && i < bloomScalePivots.Length ? bloomScalePivots[i] : new Vector2(0.5f, 0.5f);
+        Rect uv = OpaqueBounds(sp);   // 画像全体を 0?1 としたときの、絵がある範囲
+        Vector2 n = new Vector2(uv.xMin + pv.x * uv.width, uv.yMin + pv.y * uv.height);
+        var r = rt.rect;
+        return rt.TransformPoint(new Vector2(r.xMin + n.x * r.width, r.yMin + n.y * r.height));
+    }
+
+    readonly Dictionary<Sprite, Rect> opaqueCache = new Dictionary<Sprite, Rect>();
+
+    /// <summary>画像の中で、透明でない部分の外接長方形（画像全体 = 0?1）。読めなければ画像全体</summary>
+    Rect OpaqueBounds(Sprite sp)
+    {
+        var full = new Rect(0f, 0f, 1f, 1f);
+        if (sp == null) return full;
+        if (opaqueCache.TryGetValue(sp, out var cached)) return cached;
+        Rect result = full;
+        try
+        {
+            var tex = sp.texture;
+            Rect tr = sp.textureRect;
+            var rt = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(tex, rt);
+            var prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            int w = Mathf.Max(1, Mathf.RoundToInt(tr.width)), h = Mathf.Max(1, Mathf.RoundToInt(tr.height));
+            var rd = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            rd.ReadPixels(new Rect(tr.x, tr.y, w, h), 0, 0);
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            var px = rd.GetPixels32();
+            if (Application.isPlaying) Destroy(rd); else DestroyImmediate(rd);
+
+            int x0 = w, y0 = h, x1 = -1, y1 = -1;
+            int step = Mathf.Max(1, Mathf.Max(w, h) / 256);
+            for (int y = 0; y < h; y += step)
+                for (int x = 0; x < w; x += step)
+                    if (px[y * w + x].a > 16)
+                    {
+                        if (x < x0) x0 = x; if (x > x1) x1 = x;
+                        if (y < y0) y0 = y; if (y > y1) y1 = y;
+                    }
+            if (x1 >= x0 && y1 >= y0)
+                result = new Rect((float)x0 / w, (float)y0 / h, (float)(x1 - x0 + step) / w, (float)(y1 - y0 + step) / h);
+        }
+        catch (System.Exception e) { Debug.LogWarning("[彼岸花] 手足の画像の範囲が読めませんでした（画像全体を基準にします）: " + e.Message); }
+        opaqueCache[sp] = result;
+        return result;
+    }
+
+    /// <summary>rt を scale 倍・rotDeg 度回して、ワールド座標の点 world を基準に広げる（点は動かない）</summary>
+    float BloomRotOf(int i) => bloomRotations != null && i >= 0 && i < bloomRotations.Length ? bloomRotations[i] : 0f;
+
+    static void ScaleAbout(RectTransform rt, Vector2 scale, float rotDeg, Vector3 world)
+    {
+        Vector3 local = rt.InverseTransformPoint(world);
+        rt.localScale = new Vector3(scale.x, scale.y, 1f);
+        rt.localRotation = rt.localRotation * Quaternion.Euler(0f, 0f, rotDeg);
+        rt.position += world - rt.TransformPoint(local);
     }
 
     Sprite[] bloomFrames;   // 花 1 輪が咲く 24 コマ
@@ -2917,6 +3126,336 @@ public class RushModeScreen : MonoBehaviour
         return lostLimbRed ? Mathf.Clamp01(lost * lostLimbDanger) : 0f;
     }
 
+    // ======================= ノード回収時の背景演出 =======================
+
+    void TriggerCollectBg(bool bad, Limb limb)
+    {
+        ApplyCollectFlash(bad, limb == leftArm ? 0 : limb == rightArm ? 1 : limb == leftLeg ? 2 : 3);
+    }
+
+    /// <summary>成功 / 失敗（部位 0 左腕・1 右腕・2 左足・3 右足）の色で、光り始める</summary>
+    void ApplyCollectFlash(bool bad, int limbIndex)
+    {
+        if (!collectBgEffect || (collectBg == null && flashCircles.Count == 0)) return;
+        if (!bad) collectBgColor = successBgColor;
+        else
+            collectBgColor = failBgColors != null && failBgColors.Length > 0
+                ? failBgColors[Mathf.Clamp(limbIndex, 0, failBgColors.Length - 1)] : new Color(0.9f, 0.1f, 0.1f, 0.5f);
+        collectBgTime = 0f;
+    }
+
+    void UpdateCollectBg(float dt)
+    {
+        if (collectBg == null && flashCircles.Count == 0) return;
+        collectBgTime += dt;
+        float k = Mathf.Clamp01(collectBgTime / Mathf.Max(0.05f, collectFlashSeconds));
+        bool on = k < 1f;
+        float hold = Mathf.Clamp(collectFlashHold, 0f, 0.9f);
+        float a = !on ? 0f : k < hold ? 1f : Mathf.Pow(1f - (k - hold) / (1f - hold), 1.5f);   // しばらく濃いまま → なめらかに消える
+        var c = collectBgColor;
+        if (collectBg != null)
+        {
+            collectBg.enabled = on;
+            var oc = c; oc.a = Mathf.Clamp01(c.a * collectFlashBoost * a);
+            collectBg.color = oc;
+        }
+        foreach (var fc in flashCircles)
+        {
+            if (fc.img == null) continue;
+            if (on)
+            {
+                fc.img.enabled = true;
+                var cc = c;
+                cc.a = Mathf.Clamp01(c.a * collectFlashBoost * a * fc.maxAlpha * circleStrength);
+                fc.img.color = cc;
+            }
+            else
+            {
+                fc.img.enabled = circleAlwaysShow;
+                if (circleAlwaysShow) fc.img.color = new Color(1f, 0.2f, 0.2f, 0.4f * fc.maxAlpha);
+            }
+        }
+    }
+
+    Transform circleHolder;
+    Texture2D glowTex; Sprite glowSprite;
+    struct CircleSpec { public Vector2 pos, size; public float rot, weight; }
+
+    /// <summary>光る画像を作る（半分の解像度）。色 = 背景の絵 × 明るさ倍率、透明度 = Circle の範囲（縁はぼかす）× 背景の明るさ</summary>
+    Sprite BuildGlowSprite(List<CircleSpec> specs)
+    {
+        const int W = 960, H = 540;
+        var bgPx = ReadBackgroundPixels(W, H);   // 背景が無ければ null（その場合は Circle の範囲だけ）
+        var px = new Color32[W * H];
+        float soft = Mathf.Max(0.05f, circleSoftness);
+        float lo = circleBrightLow, hi = Mathf.Max(lo + 0.01f, circleBrightHigh);
+        var cs = new float[specs.Count]; var sn = new float[specs.Count];
+        for (int i = 0; i < specs.Count; i++) { float r = specs[i].rot * Mathf.Deg2Rad; cs[i] = Mathf.Cos(r); sn[i] = Mathf.Sin(r); }
+
+        for (int y = 0; y < H; y++)
+        {
+            float cy = (y + 0.5f) / H * 1080f - 540f;
+            for (int x = 0; x < W; x++)
+            {
+                float cx = (x + 0.5f) / W * 1920f - 960f;
+                float m = 0f;
+                for (int i = 0; i < specs.Count; i++)
+                {
+                    var sp = specs[i];
+                    float dx = cx - sp.pos.x, dy = cy - sp.pos.y;
+                    float lx = dx * cs[i] + dy * sn[i], ly = -dx * sn[i] + dy * cs[i];
+                    float rx = Mathf.Max(0.5f, sp.size.x * 0.5f), ry = Mathf.Max(0.5f, sp.size.y * 0.5f);
+                    float d = Mathf.Sqrt((lx / rx) * (lx / rx) + (ly / ry) * (ly / ry));
+                    if (d >= 1f) continue;
+                    float mi = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((1f - d) / soft)) * sp.weight;
+                    if (mi > m) m = mi;
+                }
+                if (m <= 0f) { px[y * W + x] = new Color32(0, 0, 0, 0); continue; }
+
+                Color c = bgPx != null ? bgPx[y * W + x] : Color.white;
+                float lum = bgPx != null ? Mathf.Max(c.r, Mathf.Max(c.g, c.b)) : 1f;
+                float bright = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(lo, hi, lum));
+                float a = Mathf.Clamp01(m) * bright;
+                float gain = Mathf.Max(0.1f, circleGlowGain);
+                px[y * W + x] = new Color32(
+                    (byte)(Mathf.Clamp01(c.r * gain) * 255f), (byte)(Mathf.Clamp01(c.g * gain) * 255f),
+                    (byte)(Mathf.Clamp01(c.b * gain) * 255f), (byte)(a * 255f));
+            }
+        }
+
+        if (glowTex != null) Destroy(glowTex);
+        glowTex = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+        glowTex.SetPixels32(px);
+        glowTex.Apply();
+        glowSprite = Sprite.Create(glowTex, new Rect(0, 0, W, H), new Vector2(0.5f, 0.5f));
+        glowSprite.hideFlags = HideFlags.DontSave;
+        return glowSprite;
+    }
+
+    /// <summary>背景の絵を w×h に縮めて、色を読む（背景色 Background Color も掛ける）。読めなければ null</summary>
+    Color[] ReadBackgroundPixels(int w, int h)
+    {
+        if (backgroundSprite == null) return null;
+        try
+        {
+            var tex = backgroundSprite.texture;
+            Rect r = backgroundSprite.textureRect;
+            var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(tex, rt, new Vector2(r.width / tex.width, r.height / tex.height), new Vector2(r.x / tex.width, r.y / tex.height));
+            var prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            var rd = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            rd.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            var px = rd.GetPixels();
+            Destroy(rd);
+            var tint = backgroundColor;
+            for (int i = 0; i < px.Length; i++) { px[i].r *= tint.r; px[i].g *= tint.g; px[i].b *= tint.b; }
+            return px;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[色変更] 背景の絵の色が読めませんでした（Circle の範囲だけで光らせます）: " + e.Message);
+            return null;
+        }
+    }
+
+    IEnumerator BuildCirclesNextFrame()
+    {
+        yield return null;
+        if (root != null) BuildCollectCircles();
+    }
+
+    /// <summary>再生前：Circle を動かしたとき、Canvas 上の目印だけを作り直す（CollectColorCircles から呼ばれる）</summary>
+    public void RefreshCirclePreview()
+    {
+        if (Application.isPlaying || root == null) return;
+        BuildCollectCircles();
+    }
+
+    /// <summary>
+    /// 色を変える場所の目印（空オブジェクトの子の 2D Circle）と同じ位置・大きさ・向きに、画像を作る。
+    /// 位置は Canvas の座標をそのまま使う（シーンビューで Canvas の上に置いた通りになる）。
+    /// 再生前は半透明の赤い目印、再生中は回収のとき光る画像
+    /// </summary>
+    void BuildCollectCircles()
+    {
+        if (root == null) return;
+        if (circleHolder != null)
+        {
+            if (Application.isPlaying) Destroy(circleHolder.gameObject); else DestroyImmediate(circleHolder.gameObject);
+            circleHolder = null;
+        }
+        flashCircles.Clear();
+
+        var groups = circleGroup != null ? new[] { circleGroup } : FindObjectsOfType<CollectColorCircles>();
+        if (groups == null || groups.Length == 0)
+        {
+            if (Application.isPlaying) Debug.LogWarning("[色変更] CollectColorCircles が見つかりません（Circle をまとめた空オブジェクトにアタッチしてください）");
+            return;
+        }
+
+        // 背景のすぐ上（人体図より下）にまとめる
+        var holder = UIShapes.CreateRect(root, "CollectColorCircles", Vector2.zero, new Vector2(1920, 1080));
+        holder.SetSiblingIndex(1);
+        circleHolder = holder;
+        bool play = Application.isPlaying;
+        float rootScale = Mathf.Max(0.0001f, root.lossyScale.x);
+        int made = 0;
+        var specs = new List<CircleSpec>();
+        circleStrength = 1f;
+        foreach (var g in groups)
+        {
+            if (g == null) continue;
+            foreach (var sr in g.GetComponentsInChildren<SpriteRenderer>(false))
+            {
+                if (sr.sprite == null) continue;
+                var t = sr.transform;
+                Vector2 pos = root.InverseTransformPoint(t.position);                 // Canvas（ゲーム画面）の座標
+                Vector3 ls = t.lossyScale;
+                Vector2 size = new Vector2(sr.sprite.bounds.size.x * Mathf.Abs(ls.x), sr.sprite.bounds.size.y * Mathf.Abs(ls.y)) / rootScale;
+                float rot = t.eulerAngles.z - root.eulerAngles.z;
+                if (play)
+                {
+                    specs.Add(new CircleSpec { pos = pos, size = size, rot = rot, weight = sr.color.a * g.strength });
+                    if (g.hideOriginals) sr.enabled = false;   // 元の Circle は Canvas の裏に隠れるので、再生中は隠す
+                }
+                else
+                {
+                    var img = UIShapes.CreateImage(holder, "Circle", pos, size, sr.sprite, Color.clear);
+                    img.raycastTarget = false;
+                    img.rectTransform.localRotation = Quaternion.Euler(0f, 0f, rot);
+                    var pc = g.EditPreviewColor; pc.a *= sr.color.a;   // 再生前の目印（Canvas の上に半透明で出る）
+                    img.color = pc;
+                    img.enabled = pc.a > 0.001f;
+                }
+                made++;
+            }
+        }
+        if (play && specs.Count > 0)
+        {
+            // 光る画像：背景の絵そのもの × Circle の範囲（縁はぼかす）× 背景の明るさ。暗い所は光らず、花などの明るい所だけ光る → 丸い形は見えない
+            var glow = UIShapes.CreateImage(holder, "Glow", Vector2.zero, new Vector2(1920, 1080), BuildGlowSprite(specs), Color.clear);
+            glow.raycastTarget = false;
+            glow.enabled = false;
+            flashCircles.Add(new FlashCircle { img = glow, maxAlpha = 1f });
+        }
+        if (!play)
+        {
+            foreach (var tr in holder.GetComponentsInChildren<Transform>(true)) tr.gameObject.hideFlags = HideFlags.DontSave;
+            return;
+        }
+        if (made == 0) Debug.LogWarning("[色変更] CollectColorCircles の子に SpriteRenderer（2D の Circle）がありません");
+        else Debug.Log($"[色変更] 回収時に光る Circle を {made} 個作りました（B キーで確認できます）");
+    }
+
+    // ======================= SAN ノイズ（文字化け・顔のノイズ） =======================
+
+    /// <summary>SAN が減るほど 0 → 1 に強くなるノイズの強さ</summary>
+    float NoiseLevel()
+    {
+        if (!sanNoise || maxSan <= 0f || sanNoiseStartRatio <= 0f) return 0f;
+        float ratio = Mathf.Clamp01(san / maxSan);
+        return Mathf.Clamp01(Mathf.InverseLerp(sanNoiseStartRatio, 0f, ratio));
+    }
+
+    void UpdateSanNoise(float dt)
+    {
+        float n = NoiseLevel();
+        glitchLevel = n;
+        if (n <= 0f)
+        {
+            glitchLeft = 0f;
+        }
+        else if (glitchLeft > 0f)
+        {
+            glitchLeft -= dt;
+        }
+        else
+        {
+            // ノイズが起きるか（1 秒あたりの回数は SAN が低いほど多い）
+            float rate = Mathf.Lerp(sanNoiseMinPerSecond, sanNoiseMaxPerSecond, n);
+            if (Random.value < rate * dt)
+            {
+                glitchLeft = Random.Range(sanNoiseMinSeconds, Mathf.Lerp(sanNoiseMinSeconds, sanNoiseMaxSeconds, n));
+                glitchActive.Clear();
+                foreach (var t in garbleTexts)   // どの文字が化けるか（強いほど多くが一斉に化ける）
+                    if (t != null && Random.value < Mathf.Lerp(0.35f, 0.9f, n)) glitchActive.Add(t);
+            }
+        }
+        UpdateFaceNoise(n);
+    }
+
+    void UpdateFaceNoise(float n)
+    {
+        bool on = glitchLeft > 0f && n > 0f && faceRoot != null;
+        int count = on ? Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(2f, faceBars.Count, n)), 1, faceBars.Count) : 0;
+        Vector2 size = faceRoot != null ? faceRoot.rect.size : Vector2.zero;
+        for (int i = 0; i < faceBars.Count; i++)
+        {
+            var bar = faceBars[i];
+            if (bar == null) continue;
+            bar.enabled = i < count;
+            if (i >= count) continue;
+            float h = Random.Range(3f, Mathf.Lerp(10f, 28f, n));
+            float w = size.x * Random.Range(0.4f, 1.1f);
+            bar.rectTransform.sizeDelta = new Vector2(w, h);
+            bar.rectTransform.anchoredPosition = new Vector2(Random.Range(-size.x * 0.3f, size.x * 0.3f), Random.Range(-size.y * 0.5f, size.y * 0.5f));
+            Color c;
+            switch (Random.Range(0, 4))
+            {
+                case 0: c = new Color(1f, 1f, 1f); break;
+                case 1: c = new Color(0.3f, 0.9f, 1f); break;
+                case 2: c = new Color(1f, 0.15f, 0.2f); break;
+                default: c = new Color(0f, 0f, 0f); break;
+            }
+            c.a = faceNoiseAlpha * Mathf.Lerp(0.5f, 1f, n);
+            bar.color = c;
+        }
+    }
+
+    string Garble(string src)
+    {
+        if (string.IsNullOrEmpty(src) || string.IsNullOrEmpty(garbleChars)) return src;
+        float rate = Mathf.Lerp(garbleMinRate, garbleMaxRate, glitchLevel);
+        var sb = new System.Text.StringBuilder(src.Length);
+        foreach (char ch in src)
+        {
+            if (char.IsWhiteSpace(ch) || Random.value > rate) sb.Append(ch);
+            else sb.Append(garbleChars[Random.Range(0, garbleChars.Length)]);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>ほかの処理が文字を書き換えたあと（LateUpdate）に、化けさせる／元に戻す</summary>
+    void LateUpdate()
+    {
+        if (!Application.isPlaying || garbleTexts.Count == 0) return;
+        bool glitching = glitchLeft > 0f && glitchLevel > 0f;
+        foreach (var t in garbleTexts)
+        {
+            if (t == null) continue;
+            garbled.TryGetValue(t, out var st);
+            if (st != null && t.text != st.shown) { garbled.Remove(t); st = null; }   // 持ち主が書き換えた（化けていない新しい文字）
+
+            bool want = glitching && glitchActive.Contains(t);
+            if (want)
+            {
+                if (st != null && Time.unscaledTime < st.nextRoll) continue;   // 少しの間は同じ化け方（チラつきすぎ防止）
+                string src = st != null ? st.orig : t.text;
+                string g = Garble(src);
+                t.text = g;
+                garbled[t] = new GarbleState { orig = src, shown = g, nextRoll = Time.unscaledTime + 0.05f };
+            }
+            else if (st != null)
+            {
+                t.text = st.orig;
+                garbled.Remove(t);
+            }
+        }
+    }
+
     void UpdateDanger(float dt)
     {
         if (dangerVignette == null) return;
@@ -3080,6 +3619,8 @@ public class RushModeScreen : MonoBehaviour
     static bool DebugGameOverPressed() => Keyboard.current != null && Keyboard.current.pKey.wasPressedThisFrame;
     static bool DebugClearPressed() => Keyboard.current != null && Keyboard.current.oKey.wasPressedThisFrame;
     static bool DebugHpOnePressed() => Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame;
+    static bool DebugFlashPressed() => Keyboard.current != null && Keyboard.current.bKey.wasPressedThisFrame;
+    static bool DebugSanDownPressed() => Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame;
 #else
     static Vector2 MouseScreen() => Input.mousePosition;
     static bool LeftDown() => Input.GetMouseButtonDown(0);
@@ -3088,6 +3629,8 @@ public class RushModeScreen : MonoBehaviour
     static bool DebugGameOverPressed() => Input.GetKeyDown(KeyCode.P);
     static bool DebugClearPressed() => Input.GetKeyDown(KeyCode.O);
     static bool DebugHpOnePressed() => Input.GetKeyDown(KeyCode.M);
+    static bool DebugFlashPressed() => Input.GetKeyDown(KeyCode.B);
+    static bool DebugSanDownPressed() => Input.GetKeyDown(KeyCode.N);
 #endif
 
     static bool PointerOverUI() => EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
