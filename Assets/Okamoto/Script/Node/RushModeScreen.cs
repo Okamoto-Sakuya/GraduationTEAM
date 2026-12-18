@@ -101,6 +101,9 @@ public class RushModeScreen : MonoBehaviour
     public Sprite lineGaugeFillSprite;                   // 造線ゲージの中身
     public Sprite dangerSprite;                          // 危険演出の赤枠（中心が透明・外周が不透明な白い画像。色は damageFlashColor・lostLimbColor が乗る）
 
+    [Header("重なり順")]
+    public bool nodesAboveLimbs = true;                  // true = ノードを四肢の絵より上に出す（欠損の暗がりは、ノードにはかからなくなる）。false = 従来（四肢が上で、暗がりがノードを隠す）
+
     [Header("四肢欠損の彼岸花演出（素材が無ければ従来どおり）")]
     public bool useLimbBloom = true;                     // true = 欠損した部位の手足を消して彼岸花を咲かせる
     public string limbBloomResources = "Higanbana";      // 素材を置いた Resources 以下のフォルダ（Assets/Resources/Higanbana）
@@ -280,6 +283,62 @@ public class RushModeScreen : MonoBehaviour
     [Range(0f, 1f)] public float circleBrightHigh = 0.45f;   // 背景の明るさがこれ以上の所（花など）は、しっかり光る（間はなめらか）
     public bool circleAlwaysShow = false;                // 確認用：true = Circle の範囲を、光っていないときも薄い赤で出しておく（位置・大きさの確認に）
 
+    [Header("四肢がノードを受けたときの演出（良性 = 青白い光と波紋 / 悪性 = 暗い赤の波紋・ダメージの文字・血の花びら・画面のノイズ）")]
+    public bool limbHitEffect = true;                    // false = 四肢での演出を出さない
+    public Color goodHitColor = new Color(0.72f, 0.9f, 1f, 1f);        // 良性：光と波紋の色
+    public float goodGlowSeconds = 0.5f;                 // 良性：光が消えるまでの秒数
+    public float goodRingSeconds = 0.9f;                 // 良性：波紋が広がって消えるまでの秒数
+    [Range(0.5f, 20f)] public float goodRingThickness = 2.4f;   // 良性：輪の線の太さ（大きいほど太い。輪の画像 512px 基準）
+    public int goodRingLines = 2;                      // 良性：輪の数（動画は 1 本。2 以上で少しずつ遅れて重なる）
+    public float goodRingScale = 2.6f;                   // 良性：波紋が広がる大きさ（回収点の大きさの倍率）
+    public Color badHitColor = new Color(0.62f, 0.03f, 0.07f, 1f);     // 悪性：波紋・文字・花びらの色（暗い赤）
+    public float badRingSeconds = 1.1f;                  // 悪性：波紋が広がって消えるまでの秒数
+    public float badRingScale = 3.2f;                    // 悪性：波紋が広がる大きさ（回収点の大きさの倍率）
+    public float badGlowSeconds = 0.5f;                  // 悪性：中心の光が消えるまでの秒数（良性と同じ動き）
+    public int badRingLines = 2;                         // 悪性：輪の数（良性と同じ。少しずつ遅れて重なって広がる）
+    public bool badRingEnabled = true;                   // 悪性：輪（円）を出す（オフにすると、輪なし）
+    public bool badRingPlain = true;                     // 悪性：輪を動画のような細い普通の円にする（オフにすると、下の点線／心電図／ギザギザの輪）
+    [Range(0.5f, 12f)] public float badRingLineWidth = 1.6f;   // 悪性：普通の輪の線の太さ（大きいほど太い。輪の画像 512px 基準）
+    public int badRingCount = 1;                         // 悪性：普通の輪の数（動画は 1 本）
+    public bool showDamageText = true;                   // 悪性：「左腕 -7」のようなダメージの文字を出す
+    public int damageTextSize = 34;                      // 悪性：ダメージの文字の大きさ
+    public float damageTextSeconds = 1.5f;               // 悪性：ダメージの文字が出ている秒数（最後の 4 割でなめらかに消える）
+    public Color petalColor = new Color(0.85f, 0.04f, 0.10f, 1f);   // 悪性：花びらの色（明るい赤。ばらつきがつく）
+    [Range(0f, 1f)] public float petalColorJitter = 0.35f;          // 悪性：花びらの色のばらつき（明るさ）                   // 悪性：暗い赤の波紋（円）を出す（false = 花びらだけ）
+    [Range(1f, 30f)] public float badRingThickness = 5f;   // 悪性：ギザギザの輪の線の太さ（大きいほど太い。輪の画像 256px 基準）
+    public bool badRingNoise = true;                     // 悪性：波紋をギザギザにする（トゲトゲの縁が、細かくチラついて、ミスしたことが分かる）
+    [Range(0f, 1f)] public float badRingIrregularity = 0.85f;   // 悪性：ギザギザの不規則さ（0 = 同じ形の山が均等に並ぶ / 1 = 山の幅・高さ・向きがバラバラで、ところどころ長いトゲや平らな所が出る）
+    public bool badRingDots = true;                      // 悪性：輪を「小さな赤い点がまばらに並んだ線」にする（点の大きさ・間隔はバラバラ）。オフにすると、下の心電図／ギザギザ
+    [Range(0.5f, 12f)] public float badDotSize = 2.6f;   // 悪性：点の大きさ（小さいほど細い線に見える。輪の画像 256px 基準）
+    [Range(0f, 1f)] public float badDotSizeJitter = 0.6f;    // 悪性：点の大きさのばらつき（0 = 全部同じ大きさ）
+    public int badDotCount = 70;                         // 悪性：点の数（輪 1 周あたり）
+    [Range(0f, 1f)] public float badDotGap = 0.35f;      // 悪性：点が抜ける割合（大きいほど、まばらで途切れる）
+    [Range(0f, 0.2f)] public float badDotScatter = 0.035f;   // 悪性：点が輪からはみ出してばらける大きさ（輪の半径に対する割合）
+    public bool badRingEcg = true;                       // 悪性：輪を心電図のようにする（ふだんは平らな円で、ところどころ鋭い波が出る。false = ギザギザ）
+    public int badRingEcgBeats = 4;                      // 悪性：心電図の波が出る数（輪 1 周あたり）
+    [Header("　心電図の細かい設定（Bad Ring Ecg がオンのとき）")]
+    public float badEcgR = 1f;                           // R 波（一番高い鋭い山）の高さ。マイナスで内向き。Bad Ring Teeth Height が 1 のときの高さ
+    public float badEcgS = -0.5f;                        // S 波（R の直後の深い谷）。マイナスで内向き
+    public float badEcgQ = -0.22f;                       // Q 波（R の直前の小さな谷）
+    public float badEcgP = 0.14f;                        // P 波（R の前のゆるい小山）
+    public float badEcgT = 0.26f;                        // T 波（R の後のゆるい山）
+    [Range(0.1f, 1f)] public float badEcgBeatWidth = 0.8f;   // 1 拍の幅（小さいほど鋭く細い。大きいほど、波が広がってゆるやか）
+    [Range(0.3f, 0.95f)] public float badEcgBaseline = 0.74f;   // 平らな部分の円の大きさ（大きいと、外向きの山が輪の外にはみ出しやすい）
+    [Range(0f, 1f)] public float badEcgPosJitter = 0.7f;      // 波の位置のばらつき（0 = 等間隔）
+    [Range(0f, 1f)] public float badEcgHeightJitter = 0.7f;   // 波の高さのばらつき（0 = 全部同じ高さ）
+    [Range(0f, 1f)] public float badEcgFineNoise = 0f;        // 平らな部分の細かいゆれ（0 = 完全に平ら）
+    public int badRingTeeth = 40;                        // 悪性：ギザギザの山の数（多いほど細かい）
+    [Range(0.01f, 0.3f)] public float badRingTeethHeight = 0.12f;   // 悪性：ギザギザの高さ（輪の半径に対する割合。大きいほど、トゲが長い）
+    public float badRingNoiseInterval = 0.06f;           // 悪性：ギザギザの形が切り替わる間隔（秒。小さいほど激しくチラつく）
+    public int petalCount = 16;                          // 悪性：飛び散る血の花びらの数（0 で出さない）
+    public float petalSize = 1f;                         // 悪性：花びらの大きさの倍率（1 = 標準。2 で 2 倍）
+    public float petalSeconds = 1.3f;                    // 悪性：花びらが飛んで消えるまでの秒数
+    [Range(0f, 0.95f)] public float petalFadeStart = 0.35f;   // 悪性：花びらが飛び始めてから、この割合を過ぎたら、なめらかに薄くなり始める
+    public float petalSpeed = 260f;                      // 悪性：花びらが飛び出す速さ（px/秒）
+    public bool hitGlitch = true;                        // 悪性：回収した瞬間、画面の文字が化け、四肢の近くにノイズが走る
+    public float hitGlitchSeconds = 0.35f;               // 上のノイズが続く秒数
+    [Range(0f, 1f)] public float hitGlitchStrength = 0.6f;   // 上のノイズの強さ（文字の化け方・ノイズの本数）
+
     [Header("SAN 値のノイズ（SAN が減るほど、文字化け・顔のノイズが多く強くなる）")]
     public bool sanNoise = true;                         // false = ノイズなし
     [Range(0f, 1f)] public float sanNoiseStartRatio = 0.7f;   // SAN がこの割合を下回るとノイズが出始める（1 = 最大 SAN から。0 = ノイズなし）
@@ -303,7 +362,8 @@ public class RushModeScreen : MonoBehaviour
     public bool lostLimbRed = true;                            // false = 欠損しても画面は赤くならない（ダメージの一瞬の赤だけ）
     public bool damageFlashRed = true;                         // false = ダメージを受けても画面は赤くならない
     public float lostRedSeconds = 10f;                         // 欠損 1 か所ぶんの暗がりが広がりきるまでの秒数（大きいほど徐々に）
-    public float flashSeconds = 0.5f;                          // ダメージの赤さが引くまでの秒数
+    public bool syncFlashWithCollect = true;                   // true = ダメージの赤を、ノード回収時の背景演出と同じタイミング・同じ長さ・同じ消え方にする（長さは Collect Flash Seconds / Hold）
+    public float flashSeconds = 0.5f;                          // 上が false のときだけ：ダメージの赤さが引くまでの秒数
     [Range(0f, 1f)] public float lostCenterDarkness = 0.6f;    // 欠損がすべて進んだとき、暗がりがどこまで中心に迫るか（0 = 画面の端のあたりまで / 1 = 中心のごく手前まで）
     [Range(0.05f, 2f)] public float lostEdgeSoftness = 1f;      // 暗がりの縁の「薄く透ける部分」の幅（大きいほど、暗い所から透明な所まで長くなだらかに変わる）
     [Range(1f, 4f)] public float dangerStartScale = 2.2f;      // 赤さ0のときの赤枠の大きさ（画面比）
@@ -598,7 +658,7 @@ public class RushModeScreen : MonoBehaviour
     readonly List<Text> garbleTexts = new List<Text>();
     readonly HashSet<Text> glitchActive = new HashSet<Text>();
     readonly Dictionary<Text, GarbleState> garbled = new Dictionary<Text, GarbleState>();
-    float glitchLeft, glitchLevel;
+    float glitchLeft, glitchLevel, hitGlitchUntil;
     RectTransform faceRoot;
     readonly List<Image> faceBars = new List<Image>();
 
@@ -607,6 +667,8 @@ public class RushModeScreen : MonoBehaviour
     Image flashVignette;    // ダメージの一瞬の赤
     Texture2D lostTex; Sprite lostSprite; float lostTexV = -1f;   // 欠損の暗がり（円形）。進み具合が変わるたびに描き直す
     float dangerLevel, dangerFlash;
+    float dangerFlashPeak, dangerFlashTime = 999f;
+
     static Sprite vignetteSprite;
 
     LogicSpawnLog spawnLog;   // 出現ログ（再生中のみ）
@@ -1050,7 +1112,7 @@ public class RushModeScreen : MonoBehaviour
         flashVignette = UIShapes.CreateImage(root, "DamageFlashVignette", Vector2.zero, new Vector2(1920, 1080), dangerSprite != null ? dangerSprite : GetVignetteSprite(), damageFlashColor);
         flashVignette.raycastTarget = false;
         dangerLevel = 0f;
-        dangerFlash = 0f;
+        dangerFlash = 0f; dangerFlashPeak = 0f; dangerFlashTime = 999f;
         ApplyDanger();
 
         lineLayer = UIShapes.CreateRect(root, "Lines", Vector2.zero, new Vector2(1920, 1080));
@@ -1058,8 +1120,18 @@ public class RushModeScreen : MonoBehaviour
         limbLayer = UIShapes.CreateRect(root, "Limbs", Vector2.zero, new Vector2(1920, 1080));
         nodeLayer = UIShapes.CreateRect(root, "Nodes", Vector2.zero, new Vector2(1920, 1080));
         // 欠損の暗がりは、基本線・造線・ノードの上、回収点（四肢）の下（暗がりで基本線とノードが隠れる）
-        dangerVignette.transform.SetSiblingIndex(nodeLayer.GetSiblingIndex() + 1);
-        limbLayer.SetSiblingIndex(dangerVignette.transform.GetSiblingIndex() + 1);
+        if (nodesAboveLimbs)
+        {
+            // 並び：基本線 → 造線 → 欠損の暗がり → 四肢 → ノード（ノードが四肢の絵より上。暗がりはノードにはかからない）
+            dangerVignette.transform.SetSiblingIndex(drawnLayer.GetSiblingIndex() + 1);
+            limbLayer.SetSiblingIndex(dangerVignette.transform.GetSiblingIndex() + 1);
+            nodeLayer.SetSiblingIndex(limbLayer.GetSiblingIndex() + 1);
+        }
+        else
+        {
+            dangerVignette.transform.SetSiblingIndex(nodeLayer.GetSiblingIndex() + 1);
+            limbLayer.SetSiblingIndex(dangerVignette.transform.GetSiblingIndex() + 1);
+        }
         uiLayer = UIShapes.CreateRect(root, "UI", Vector2.zero, new Vector2(1920, 1080));
 
         BuildLimbs();
@@ -1966,7 +2038,7 @@ public class RushModeScreen : MonoBehaviour
         DrawDashed(drawStart, e.end, c);
         startMarker.color = c;
 
-        hintText.text = e.valid ? $"-{e.cost:0}" : e.reason;
+        hintText.text = e.valid ? "" : e.reason;   // 置けるときの「-341」のような消費量の文字は出さない
         hintText.color = e.valid ? new Color(1f, 0.75f, 0.4f) : e.Forbidden ? InvalidCol : unplaceableColor;
         hintText.rectTransform.anchoredPosition = e.end + new Vector2(14, 10);
 
@@ -2613,6 +2685,7 @@ public class RushModeScreen : MonoBehaviour
         }
         StartCoroutine(Pop(limb.root));
         TriggerCollectBg(bad, limb);   // 背景演出：成功 = 明るく / 失敗 = 部位ごとの赤
+        PlayLimbHit(limb, bad, damage);   // 四肢の演出：良性 = 光と波紋 / 悪性 = 赤い波紋・ダメージの文字・花びら・ノイズ
 
         if (damage > 0f) Damage(limb, damage);   // 最後に（欠損 → ゲームオーバーでもログが残るように）
     }
@@ -2624,7 +2697,7 @@ public class RushModeScreen : MonoBehaviour
         limb.hpFill.fillAmount = limb.hp / limb.maxHp;
         if (limb.gauge != null) limb.gauge.fillAmount = limb.hp / limb.maxHp;   // 白い枠が欠ける
         if (hpBarFillSprite == null) limb.hpFill.color = Color.Lerp(new Color(0.95f, 0.25f, 0.2f), new Color(0.3f, 0.9f, 0.4f), limb.hp / limb.maxHp);
-        if (damageFlashRed) dangerFlash = Mathf.Max(dangerFlash, damageFlash);   // ダメージで一瞬赤くなる
+        if (damageFlashRed) StartDangerFlash(damageFlash);   // ダメージで一瞬赤くなる（回収演出と同時に始まる）
         Debug.Log($"[赤] ダメージ {limb.label} -{dmg}（HP {limb.hp}/{limb.maxHp}）");
         if (limb.hp <= 0f) LoseLimb(limb);
     }
@@ -2636,7 +2709,7 @@ public class RushModeScreen : MonoBehaviour
         Debug.Log($"[赤] 欠損 {limb.label}");
         limb.root.gameObject.SetActive(false);
         PlayLimbBloom(limb);   // 手足を消して彼岸花を咲かせる
-        if (damageFlashRed) dangerFlash = Mathf.Min(1f, Mathf.Max(dangerFlash, damageFlash * 2f));   // 欠損は強めに脈打つ
+        if (damageFlashRed) StartDangerFlash(Mathf.Min(1f, damageFlash * 2f));   // 欠損は強めに脈打つ
 
         if (limb.isArm)
         {
@@ -2956,6 +3029,32 @@ public class RushModeScreen : MonoBehaviour
         ShowResult(false);
     }
 
+    /// <summary>
+    /// FogStageController.MarkCleared(string, int) を名前で探して呼ぶ。
+    /// クラスが別のアセンブリ（asmdef）にあったり、名前が変わっていても、このファイルがコンパイルエラーにならないように
+    /// </summary>
+    static bool MarkClearedByName(string character, int stage)
+    {
+        try
+        {
+            foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+            {
+                foreach (var type in asm.GetTypes())
+                {
+                    if (type.Name != "FogStageController") continue;
+                    var m = type.GetMethod("MarkCleared", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
+                                           null, new[] { typeof(string), typeof(int) }, null);
+                    if (m == null) continue;
+                    m.Invoke(null, new object[] { character, stage });
+                    return true;
+                }
+            }
+        }
+        catch (System.Exception e) { Debug.LogWarning("[クリア記録] FogStageController.MarkCleared を呼べませんでした: " + e.Message); return false; }
+        Debug.LogWarning("[クリア記録] FogStageController.MarkCleared(string, int) が見つかりません（クリア記録は保存されません）");
+        return false;
+    }
+
     /// <summary>ステージクリア：クリアを記録してリザルト画面を出す</summary>
     void StageClear()
     {
@@ -2965,8 +3064,8 @@ public class RushModeScreen : MonoBehaviour
         // キャラセレクトシーンに反映（例：Daughter の Stage2 クリア）
         if (markClearedOnClear)
         {
-            StageController.MarkCleared(clearCharacter, stageNumber);
-            Debug.Log($"[クリア記録] {clearCharacter} の Stage{stageNumber} をクリア済みにしました");
+            if (MarkClearedByName(clearCharacter, stageNumber))
+                Debug.Log($"[クリア記録] {clearCharacter} の Stage{stageNumber} をクリア済みにしました");
         }
 
         FinishSpawnLog("クリア");
@@ -3350,6 +3449,404 @@ public class RushModeScreen : MonoBehaviour
         else Debug.Log($"[色変更] 回収時に光る Circle を {made} 個作りました（B キーで確認できます）");
     }
 
+    // ======================= 四肢がノードを受けたときの演出 =======================
+
+    void PlayLimbHit(Limb limb, bool bad, float damage)
+    {
+        if (!limbHitEffect || limb == null || limbLayer == null) return;
+        if (!bad) { StartCoroutine(GoodHitFx(limb)); return; }
+        StartCoroutine(BadHitFx(limb, damage));
+        if (hitGlitch)
+        {
+            hitGlitchUntil = Time.unscaledTime + hitGlitchSeconds;
+            glitchActive.Clear();
+            foreach (var t in garbleTexts) if (t != null) glitchActive.Add(t);   // 画面の文字が一斉に化ける
+            StartCoroutine(HitNoiseFx(limb));
+        }
+    }
+
+    float LimbIconSize => Mathf.Max(limbIconSize.x, limbIconSize.y);
+
+    static Sprite thinRingSprite; static float thinRingThickness;
+    /// <summary>細い輪の画像（縁がくっきり細く、内側へ向かってすっと薄くなる）を作って使い回す</summary>
+    static Sprite GetThinRingSprite(float thickness)
+    {
+        thickness = Mathf.Max(0.5f, thickness);
+        if (thinRingSprite != null && Mathf.Approximately(thinRingThickness, thickness)) return thinRingSprite;
+        const int N = 512; float c = (N - 1) * 0.5f;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color32[N * N];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
+                float edge = Mathf.Exp(-Mathf.Pow((d - 246f) / thickness, 2f));                       // 細い縁
+                float trail = d < 246f ? 0.22f * Mathf.Pow(Mathf.Clamp01((d - 170f) / 76f), 2f) : 0f; // 内側へ薄くなる淡い広がり
+                float a = Mathf.Clamp01(edge + trail);
+                px[y * N + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
+            }
+        tex.SetPixels32(px); tex.Apply();
+        thinRingThickness = thickness;
+        thinRingSprite = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        return thinRingSprite;
+    }
+
+    /// <summary>良性：白く透き通る光がふっと弾け、細い輪が外へ広がりながら、ピンク白→青灰へ変わって薄くなって消える</summary>
+    IEnumerator GoodHitFx(Limb limb)
+    {
+        float s = LimbIconSize;
+        var halo = UIShapes.CreateImage(limbLayer, "HitHalo", limb.pos, Vector2.one * s * 1.7f, UIShapes.SoftCircle, goodHitColor);
+        var core = UIShapes.CreateImage(limbLayer, "HitCore", limb.pos, Vector2.one * s * 0.9f, UIShapes.SoftCircle, Color.white);
+        halo.raycastTarget = core.raycastTarget = false;
+
+        int rc = Mathf.Clamp(goodRingLines, 1, 6);
+        var rings = new Image[rc]; const float ringDelay = 0.13f;
+        for (int i = 0; i < rc; i++)
+        {
+            rings[i] = UIShapes.CreateImage(limbLayer, "HitRing", limb.pos, Vector2.one * s, GetThinRingSprite(goodRingThickness), Color.white);
+            rings[i].raycastTarget = false;
+            rings[i].enabled = false;
+        }
+
+        Color pinkWhite = new Color(1f, 0.86f, 0.92f), blueGray = Color.Lerp(goodHitColor, new Color(0.6f, 0.72f, 0.9f), 0.5f);
+        float tg = Mathf.Max(0.05f, goodGlowSeconds), tr = Mathf.Max(0.05f, goodRingSeconds);
+        float total = Mathf.Max(tg, tr + ringDelay * (rc - 1));
+        for (float t = 0f; t < total; t += Time.unscaledDeltaTime)
+        {
+            if (halo == null || core == null) yield break;
+            float kg = Mathf.Clamp01(t / tg);
+            float fade = Mathf.Pow(1f - kg, 1.5f);
+            var hc = goodHitColor; hc.a = 0.3f * fade; halo.color = hc;                           // 透き通った淡い光
+            core.color = new Color(1f, 1f, 1f, Mathf.Pow(fade, 1.3f));                           // 中心の白い光（一瞬明るく、すっと消える）
+            core.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.15f, 0.8f, kg);
+
+            for (int i = 0; i < rc; i++)   // 輪：速く出て、だんだんゆっくり。外へ行くほど薄く
+            {
+                if (rings[i] == null) continue;
+                float kr = Mathf.Clamp01((t - i * ringDelay) / tr);
+                rings[i].enabled = t >= i * ringDelay && kr < 1f;
+                float ease = 1f - Mathf.Pow(1f - kr, 2.4f);
+                float size = s * Mathf.Lerp(1.15f, Mathf.Max(1.5f, goodRingScale), ease);
+                rings[i].rectTransform.sizeDelta = Vector2.one * size * 1.04f;                   // 線の太さは変えず、輪だけ広げる
+                var rcol = Color.Lerp(pinkWhite, blueGray, Mathf.Clamp01(kr * 2.2f));
+                rcol.a = 0.95f * Mathf.Pow(1f - kr, 1.7f) * Mathf.Pow(0.62f, i);               // 外側ほど薄く、あとの輪ほど薄く
+                rings[i].color = rcol;
+            }
+            yield return null;
+        }
+        if (halo != null) Destroy(halo.gameObject);
+        if (core != null) Destroy(core.gameObject);
+        for (int i = 0; i < rc; i++) if (rings[i] != null) Destroy(rings[i].gameObject);
+    }
+
+    static Sprite[] jaggedRings; static string jaggedKey;
+    /// <summary>ギザギザの輪の画像を、形違いで 8 枚作って使い回す（これを切り替えてチラつかせる）。山の幅・高さ・並びはバラバラ</summary>
+    Sprite[] GetJaggedRings()
+    {
+        int teeth = Mathf.Clamp(badRingTeeth, 6, 120), beats = badRingEcgBeats; bool ecg = badRingEcg;
+        float height = badRingTeethHeight, thickness = Mathf.Max(1f, badRingThickness), irregularity = Mathf.Clamp01(badRingIrregularity);
+        string key = string.Join("|", badRingDots, badDotSize, badDotSizeJitter, badDotCount, badDotGap, badDotScatter, teeth, height, thickness, irregularity, ecg, beats, badEcgP, badEcgQ, badEcgR, badEcgS, badEcgT, badEcgBeatWidth, badEcgBaseline, badEcgPosJitter, badEcgHeightJitter, badEcgFineNoise);
+        if (jaggedRings != null && jaggedKey == key) return jaggedRings;
+        bool dots = badRingDots;
+        int V = ecg || dots ? 1 : 8;   // 心電図は 1 つの形で固定（動かさない）
+        const int N = 256, A = 1440; float c = (N - 1) * 0.5f;
+        float baseR = N * 0.5f * (ecg ? Mathf.Clamp(badEcgBaseline, 0.3f, 0.95f) : 0.88f - height), amp = N * 0.5f * height;
+        var list = new Sprite[V];
+        for (int v = 0; v < V; v++)
+        {
+            if (dots)
+            {
+                // 小さな点が輪に沿って並ぶ。間隔・大きさ・輪からのずれがバラバラで、ところどころ抜ける
+                var dp = new Color32[N * N];
+                float rR = N * 0.5f * 0.8f; int cnt = Mathf.Clamp(badDotCount, 6, 400);
+                float ang = Random.value * 6.2832f;
+                for (int di = 0; di < cnt; di++)
+                {
+                    ang += 6.2832f / cnt * Random.Range(0.4f, 1.6f);
+                    if (Random.value < badDotGap) continue;
+                    float rr = rR * (1f + Random.Range(-1f, 1f) * badDotScatter) + Random.Range(-1f, 1f) * badDotScatter * 0.5f * rR;
+                    float pr = Mathf.Max(0.6f, badDotSize * (1f + Random.Range(-1f, 1f) * badDotSizeJitter));
+                    float pxc = c + Mathf.Cos(ang) * rr, pyc = c + Mathf.Sin(ang) * rr;
+                    int x0 = Mathf.Max(0, Mathf.FloorToInt(pxc - pr - 1)), x1 = Mathf.Min(N - 1, Mathf.CeilToInt(pxc + pr + 1));
+                    int y0 = Mathf.Max(0, Mathf.FloorToInt(pyc - pr - 1)), y1 = Mathf.Min(N - 1, Mathf.CeilToInt(pyc + pr + 1));
+                    for (int y = y0; y <= y1; y++)
+                        for (int x = x0; x <= x1; x++)
+                        {
+                            float dd = Mathf.Sqrt((x - pxc) * (x - pxc) + (y - pyc) * (y - pyc));
+                            byte al = (byte)Mathf.RoundToInt(Mathf.Clamp01(pr + 0.7f - dd) * 255f);
+                            if (al > dp[y * N + x].a) dp[y * N + x] = new Color32(255, 255, 255, al);
+                        }
+                }
+                var dtex = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+                dtex.SetPixels32(dp); dtex.Apply();
+                list[v] = Sprite.Create(dtex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+                list[v].hideFlags = HideFlags.DontSave;
+                continue;
+            }
+            var rad = new float[A + 1];
+            if (ecg)
+            {
+                // 心電図：ふだんは平らな輪で、ところどころに P・Q・R（高い）・S・T の波が出る。拍の位置と高さは毎回バラバラ
+                int nb = Mathf.Clamp(beats, 1, 12);
+                var cx = new float[nb]; var sc = new float[nb];
+                float off = Random.value;
+                for (int b = 0; b < nb; b++)
+                {
+                    cx[b] = Mathf.Repeat(off + (b + Random.Range(-0.5f, 0.5f) * Mathf.Clamp01(badEcgPosJitter)) / nb, 1f);
+                    sc[b] = Mathf.Lerp(1f, Random.Range(0.4f, 1.4f), Mathf.Clamp01(badEcgHeightJitter));
+                }
+                float hw = 0.5f / nb * Mathf.Clamp(badEcgBeatWidth, 0.1f, 1f);   // 1 拍の幅（円周に対する割合の半分）
+                float[] wx = { -1f, -0.78f, -0.58f, -0.22f, -0.12f, 0f, 0.12f, 0.24f, 0.5f, 0.74f, 1f };
+                float[] wy = { 0f, badEcgP, 0f, 0f, badEcgQ, badEcgR, badEcgS, 0f, badEcgT, 0f, 0f };
+                for (int ai = 0; ai <= A; ai++)
+                {
+                    float u = (float)ai / A, y = 0f;
+                    for (int b = 0; b < nb; b++)
+                    {
+                        float dxu = Mathf.DeltaAngle(u * 360f, cx[b] * 360f) / 360f;   // 拍の中心からの距離（円周に対する割合）
+                        float lx = -dxu / hw;
+                        if (lx <= -1f || lx >= 1f) continue;
+                        int k = 0; while (k < wx.Length - 2 && lx > wx[k + 1]) k++;
+                        y = wy[k] + (wy[k + 1] - wy[k]) * Mathf.InverseLerp(wx[k], wx[k + 1], lx);
+                        y *= sc[b];
+                        break;
+                    }
+                    float fn = badEcgFineNoise > 0f ? (Mathf.PerlinNoise(u * 60f + v * 7.1f, v * 3.3f) - 0.5f) * 2f * badEcgFineNoise * 0.15f : 0f;   // 平らな所の細かいゆれ
+                    rad[ai] = baseR + amp * (y + fn);
+                }
+            }
+            else
+            {
+                // 山の幅をバラバラにして、円周を分ける
+                var edge = new float[teeth + 1]; float sum = 0f;
+                var wid = new float[teeth];
+                for (int i = 0; i < teeth; i++) { wid[i] = Mathf.Lerp(1f, Random.Range(0.25f, 2.2f), irregularity); sum += wid[i]; }
+                edge[0] = 0f; for (int i = 0; i < teeth; i++) edge[i + 1] = edge[i] + wid[i] / sum;
+                // 山の高さ：ふつうの山・低い山・ほとんど平ら・ときどき長いトゲ
+                var hgt = new float[teeth]; var lean = new float[teeth];
+                for (int i = 0; i < teeth; i++)
+                {
+                    float r = Random.value, h = Random.Range(0.35f, 0.9f);
+                    if (r < 0.15f * irregularity) h = Random.Range(0f, 0.12f);
+                    else if (r > 1f - 0.18f * irregularity) h = Random.Range(1.1f, 1.8f);
+                    hgt[i] = Mathf.Lerp(0.7f, h, irregularity);
+                    lean[i] = Mathf.Lerp(0.5f, Random.Range(0.15f, 0.85f), irregularity);   // とがりの位置（左寄り・右寄り）
+                }
+                // 角度ごとの半径（円全体を、ゆるやかにゆがませる）
+                float wob1 = Random.Range(0f, 6.28f), wob2 = Random.Range(0f, 6.28f); int k1 = Random.Range(2, 5), k2 = Random.Range(5, 9);
+                for (int ai = 0; ai <= A; ai++)
+                {
+                    float u = (float)ai / A; int i = 0;
+                    while (i < teeth - 1 && u >= edge[i + 1]) i++;
+                    float f = Mathf.InverseLerp(edge[i], edge[i + 1], u);
+                    float saw = f < lean[i] ? f / lean[i] : (1f - f) / (1f - lean[i]);
+                    float th = u * Mathf.PI * 2f;
+                    float wob = irregularity * 0.18f * (Mathf.Sin(th * k1 + wob1) + 0.6f * Mathf.Sin(th * k2 + wob2));
+                    rad[ai] = baseR + amp * (saw * hgt[i] + wob);
+                }
+            }
+            float phase = Random.value;
+            var px = new Color32[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float dx = x - c, dy = y - c, d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float u = Mathf.Repeat(Mathf.Atan2(dy, dx) / (Mathf.PI * 2f) + phase, 1f) * A;
+                    int i0 = Mathf.Min(A - 1, (int)u); float rt = Mathf.Lerp(rad[i0], rad[i0 + 1], u - i0);
+                    float al = Mathf.Clamp01(1f - Mathf.Abs(d - rt) / thickness);
+                    px[y * N + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(al * 255f));
+                }
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+            tex.SetPixels32(px); tex.Apply();
+            list[v] = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+            list[v].hideFlags = HideFlags.DontSave;
+        }
+        jaggedRings = list; jaggedKey = key;
+        return list;
+    }
+
+    static Sprite leafSprite;
+    /// <summary>花びら（両端がとがった細長い葉っぱの形）の画像。縦長で、先に向かって細くなる</summary>
+    static Sprite GetLeafSprite()
+    {
+        if (leafSprite != null) return leafSprite;
+        const int W = 48, H = 128;
+        var px = new Color32[W * H];
+        for (int y = 0; y < H; y++)
+        {
+            float v = (y + 0.5f) / H;                                          // 0 = 根元 / 1 = 先
+            float half = Mathf.Pow(Mathf.Sin(Mathf.Clamp01(v) * Mathf.PI), 0.85f) * W * 0.42f * (1f - 0.35f * v);   // 根元寄りが膨らんで、先が細い
+            float bend = Mathf.Sin(v * Mathf.PI) * W * 0.06f;                  // 少し反らせる
+            for (int x = 0; x < W; x++)
+            {
+                float dx = Mathf.Abs(x + 0.5f - W * 0.5f - bend);
+                float al = Mathf.Clamp01(half - dx + 0.7f);
+                float shade = Mathf.Lerp(0.78f, 1f, 1f - Mathf.Abs((x + 0.5f - W * 0.5f) / (W * 0.45f)));   // 真ん中をやや明るく
+                byte c = (byte)Mathf.RoundToInt(255f * shade);
+                px[y * W + x] = new Color32(c, c, c, (byte)Mathf.RoundToInt(al * 255f));
+            }
+        }
+        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+        tex.SetPixels32(px); tex.Apply();
+        leafSprite = Sprite.Create(tex, new Rect(0, 0, W, H), new Vector2(0.5f, 0.5f), 100f);
+        leafSprite.hideFlags = HideFlags.DontSave;
+        return leafSprite;
+    }
+
+    /// <summary>悪性：赤い光がふくらみ、細い輪が広がり、「左腕 -7」の文字が出て、赤い花びらが散る（動画の演出）</summary>
+    IEnumerator BadHitFx(Limb limb, float damage)
+    {
+        float s = LimbIconSize;
+        bool plain = badRingPlain;
+        Sprite[] jag = badRingEnabled && !plain && badRingNoise ? GetJaggedRings() : null;
+        float frac = plain || jag == null ? 0.96f : badRingDots ? 0.8f : (badRingEcg ? Mathf.Clamp(badEcgBaseline, 0.3f, 0.95f) : 0.8f);
+
+        var halo = UIShapes.CreateImage(limbLayer, "HitHalo", limb.pos, Vector2.one * s * 1.7f, UIShapes.SoftCircle, badHitColor);
+        halo.raycastTarget = false;
+
+        int rc = badRingEnabled ? (plain ? Mathf.Clamp(badRingCount, 1, 6) : Mathf.Clamp(badRingLines, 1, 6)) : 0;
+        var rings = new Image[rc]; var rot = new float[rc]; const float ringDelay = 0.13f;
+        for (int i = 0; i < rc; i++)
+        {
+            Sprite rsp = plain ? GetThinRingSprite(badRingLineWidth) : (jag != null ? jag[0] : UIShapes.Ring);
+            rings[i] = UIShapes.CreateImage(limbLayer, "HitRing", limb.pos, Vector2.one * s, rsp, badHitColor);
+            rings[i].raycastTarget = false;
+            rings[i].enabled = false;
+            rot[i] = Random.Range(0f, 360f);
+        }
+
+        Text label = null;
+        if (showDamageText && damage > 0f)
+        {
+            label = UIShapes.CreateText(limbLayer, "HitText", $"{limb.label} -{damage:0.#}", font, damageTextSize, badHitColor,
+                                        TextAnchor.MiddleCenter, limb.pos, new Vector2(300, 60), new Vector2(0.5f, 0.5f));
+            label.fontStyle = FontStyle.Bold;
+            label.raycastTarget = false;
+            var ol = label.gameObject.AddComponent<Outline>();
+            ol.effectColor = new Color(0f, 0f, 0f, 0.8f);
+            ol.effectDistance = new Vector2(2f, -2f);
+        }
+
+        // 花びら：両端がとがった細長い葉っぱ。大きさはバラバラで、飛び出す向きに向きながら、くるくる回って散る
+        float size = Mathf.Max(0.1f, petalSize);
+        int n = Mathf.Max(0, petalCount);
+        var petals = new Image[n]; var vel = new Vector2[n]; var spin = new float[n]; var alpha0 = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float shade = Random.Range(1f - petalColorJitter, 1f + petalColorJitter * 0.4f);
+            alpha0[i] = Random.Range(0.8f, 1f);
+            var pc = new Color(Mathf.Clamp01(petalColor.r * shade), Mathf.Clamp01(petalColor.g * shade), Mathf.Clamp01(petalColor.b * shade), alpha0[i]);
+            float len = Random.Range(10f, 28f) * size;
+            petals[i] = UIShapes.CreateImage(limbLayer, "Petal", limb.pos + Random.insideUnitCircle * s * 0.25f, new Vector2(len * 0.34f, len), GetLeafSprite(), pc);
+            petals[i].raycastTarget = false;
+            float ang = Random.Range(0f, Mathf.PI * 2f);
+            petals[i].rectTransform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg - 90f + Random.Range(-40f, 40f));
+            vel[i] = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * Random.Range(0.35f, 1f) * petalSpeed;
+            spin[i] = Random.Range(-260f, 260f);
+        }
+
+        Color hot = Color.Lerp(badHitColor, new Color(1f, 0.3f, 0.35f), 0.5f);   // 輪の出始め：やや明るい赤 → 暗い赤へ
+        float tg = Mathf.Max(0.05f, badGlowSeconds), tr = Mathf.Max(0.05f, badRingSeconds), tText = Mathf.Max(0.05f, damageTextSeconds), tPetal = Mathf.Max(0.05f, petalSeconds);
+        float total = Mathf.Max(tg, Mathf.Max(rc > 0 ? tr + ringDelay * (rc - 1) : 0f, Mathf.Max(label != null ? tText : 0f, n > 0 ? tPetal : 0f)));
+        float fadeStart = Mathf.Clamp(petalFadeStart, 0f, 0.95f);
+        float nextNoise = 0f;
+        for (float t = 0f; t < total; t += Time.unscaledDeltaTime)
+        {
+            float dt = Time.unscaledDeltaTime;
+            if (halo == null) yield break;
+            float kg = Mathf.Clamp01(t / tg);
+            var hc = badHitColor; hc.a = 0.55f * Mathf.Pow(1f - kg, 1.4f); halo.color = hc;          // 赤い光がふくらんで消える
+            halo.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.85f, 1.5f, 1f - Mathf.Pow(1f - kg, 2f));
+
+            bool flick = jag != null && !plain && !badRingDots && !badRingEcg && t >= nextNoise;
+            if (flick) nextNoise = t + Mathf.Max(0.01f, badRingNoiseInterval);
+            for (int i = 0; i < rc; i++)
+            {
+                if (rings[i] == null) continue;
+                float kr = Mathf.Clamp01((t - i * ringDelay) / tr);
+                rings[i].enabled = t >= i * ringDelay && kr < 1f;
+                float ease = 1f - Mathf.Pow(1f - kr, 2.4f);
+                float rs = s * Mathf.Lerp(1.15f, Mathf.Max(1.5f, badRingScale), ease);
+                rings[i].rectTransform.sizeDelta = Vector2.one * rs * 0.96f / frac * 1.04f;
+                if (flick) { rings[i].sprite = jag[Random.Range(0, jag.Length)]; rot[i] = Random.Range(0f, 360f); }
+                rings[i].rectTransform.localRotation = Quaternion.Euler(0f, 0f, rot[i]);
+                var rcol = Color.Lerp(hot, badHitColor, Mathf.Clamp01(kr * 2.2f));
+                rcol.a = 0.95f * Mathf.Pow(1f - kr, 1.5f) * Mathf.Pow(0.62f, i);
+                rings[i].color = rcol;
+            }
+
+            if (label != null)
+            {
+                float kt = Mathf.Clamp01(t / tText);
+                var tc = badHitColor; tc.a = kt < 0.6f ? 1f : 1f - (kt - 0.6f) / 0.4f;   // しばらく出して、最後になめらかに消える
+                label.color = tc;
+            }
+
+            float kp = Mathf.Clamp01(t / tPetal);
+            float f = kp < fadeStart ? 1f : 1f - Mathf.SmoothStep(0f, 1f, (kp - fadeStart) / Mathf.Max(0.01f, 1f - fadeStart));
+            for (int i = 0; i < n; i++)
+            {
+                if (petals[i] == null) continue;
+                vel[i] *= Mathf.Exp(-2.2f * dt);
+                vel[i].y -= 60f * dt;
+                var rt = petals[i].rectTransform;
+                rt.anchoredPosition += vel[i] * dt;
+                rt.Rotate(0f, 0f, spin[i] * dt);
+                var pc = petals[i].color; pc.a = alpha0[i] * f; petals[i].color = pc;
+            }
+            yield return null;
+        }
+        if (halo != null) Destroy(halo.gameObject);
+        if (label != null) Destroy(label.gameObject);
+        for (int i = 0; i < rc; i++) if (rings[i] != null) Destroy(rings[i].gameObject);
+        for (int i = 0; i < n; i++) if (petals[i] != null) Destroy(petals[i].gameObject);
+    }
+
+    /// <summary>悪性：四肢の近く（人体図の腕のあたり）に、横線のノイズが一瞬走る</summary>
+    IEnumerator HitNoiseFx(Limb limb)
+    {
+        float sx = limb.pos.x < circleCenter.x ? 1f : -1f;   // 人体図の側へ
+        Vector2 size = new Vector2(200f, 150f);
+        var box = UIShapes.CreateRect(limbLayer, "HitNoise", limb.pos + new Vector2(sx * 70f, -5f), size);
+        box.gameObject.AddComponent<RectMask2D>();
+        const int bars = 8;
+        var imgs = new Image[bars];
+        for (int i = 0; i < bars; i++)
+        {
+            imgs[i] = UIShapes.CreateImage(box, "Bar", Vector2.zero, new Vector2(100f, 6f), UIShapes.White, Color.clear);
+            imgs[i].raycastTarget = false;
+        }
+        float next = 0f;
+        for (float t = 0f; t < hitGlitchSeconds; t += Time.unscaledDeltaTime)
+        {
+            if (box == null) yield break;
+            if (t >= next)
+            {
+                next = t + 0.04f;   // 0.04 秒ごとに作り直す（パチパチ変わる）
+                int count = Mathf.RoundToInt(Mathf.Lerp(3f, bars, hitGlitchStrength));
+                for (int i = 0; i < bars; i++)
+                {
+                    if (i >= count) { imgs[i].enabled = false; continue; }
+                    imgs[i].enabled = true;
+                    imgs[i].rectTransform.sizeDelta = new Vector2(size.x * Random.Range(0.4f, 1.1f), Random.Range(3f, 16f));
+                    imgs[i].rectTransform.anchoredPosition = new Vector2(Random.Range(-size.x * 0.3f, size.x * 0.3f), Random.Range(-size.y * 0.5f, size.y * 0.5f));
+                    Color c;
+                    switch (Random.Range(0, 4))
+                    {
+                        case 0: c = new Color(0.1f, 0f, 0.02f); break;
+                        case 1: c = badHitColor; break;
+                        case 2: c = new Color(1f, 1f, 1f); break;
+                        default: c = new Color(0.3f, 0.9f, 1f); break;
+                    }
+                    c.a = 0.55f;
+                    imgs[i].color = c;
+                }
+            }
+            yield return null;
+        }
+        if (box != null) Destroy(box.gameObject);
+    }
+
     // ======================= SAN ノイズ（文字化け・顔のノイズ） =======================
 
     /// <summary>SAN が減るほど 0 → 1 に強くなるノイズの強さ</summary>
@@ -3362,6 +3859,14 @@ public class RushModeScreen : MonoBehaviour
 
     void UpdateSanNoise(float dt)
     {
+        // 悪性ノードを回収した直後：SAN に関係なく、短い間ノイズを出す
+        if (Time.unscaledTime < hitGlitchUntil)
+        {
+            glitchLevel = Mathf.Max(NoiseLevel(), hitGlitchStrength);
+            glitchLeft = hitGlitchUntil - Time.unscaledTime;
+            UpdateFaceNoise(glitchLevel);
+            return;
+        }
         float n = NoiseLevel();
         glitchLevel = n;
         if (n <= 0f)
@@ -3456,11 +3961,28 @@ public class RushModeScreen : MonoBehaviour
         }
     }
 
+    /// <summary>ダメージの赤を始める。回収演出（TriggerCollectBg）と同じフレームから数え始める</summary>
+    void StartDangerFlash(float level)
+    {
+        dangerFlashPeak = Mathf.Max(syncFlashWithCollect ? dangerFlash : 0f, level);
+        dangerFlashTime = 0f;
+        dangerFlash = Mathf.Max(dangerFlash, level);
+    }
+
     void UpdateDanger(float dt)
     {
         if (dangerVignette == null) return;
         dangerLevel = Mathf.MoveTowards(dangerLevel, DangerTarget(), Mathf.Max(0.01f, lostLimbDanger) * dt / Mathf.Max(0.01f, lostRedSeconds));   // 1 か所の欠損ぶん（lostLimbDanger）を lostRedSeconds 秒かけて進める
-        dangerFlash = Mathf.MoveTowards(dangerFlash, 0f, Mathf.Max(0.01f, damageFlash * 2f) * dt / Mathf.Max(0.01f, flashSeconds));
+        if (syncFlashWithCollect)
+        {
+            // 回収演出と同じ長さ・同じ消え方（しばらく濃いまま → なめらかに消える）
+            dangerFlashTime += dt;
+            float k = Mathf.Clamp01(dangerFlashTime / Mathf.Max(0.05f, collectFlashSeconds));
+            float hold = Mathf.Clamp(collectFlashHold, 0f, 0.9f);
+            float curve = k >= 1f ? 0f : k < hold ? 1f : Mathf.Pow(1f - (k - hold) / (1f - hold), 1.5f);
+            dangerFlash = dangerFlashPeak * curve;
+        }
+        else dangerFlash = Mathf.MoveTowards(dangerFlash, 0f, Mathf.Max(0.01f, damageFlash * 2f) * dt / Mathf.Max(0.01f, flashSeconds));
         ApplyDanger();
     }
 
