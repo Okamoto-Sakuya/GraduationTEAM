@@ -235,6 +235,11 @@ public class RushSpawner
     // ＝ グループの行数がそのままそのレベルの出現数になる（行数 10 → 10 個を順番だけランダムに）
     readonly List<Entry> bag = new List<Entry>();
     LevelDef bagLevel;
+    bool bagFilled;                                 // このレベルで、袋に一度詰めたか
+    /// <summary>true = 袋が空になっても詰め直さない（行を 1 回ずつ使い切ったら、そのレベルはもう出ない）</summary>
+    public bool StopWhenEmpty = false;
+    /// <summary>このレベルのグループの行を、すべて出し切ったか（StopWhenEmpty のとき）</summary>
+    public bool IsExhausted(LevelDef level) => bagLevel == level && bagFilled && bag.Count == 0;
     public int DrawnInGroup { get; private set; }   // 今のグループ（袋）で何個目か
     public int GroupDrawSize { get; private set; }  // 今の袋の大きさ（グループの行数）
 
@@ -245,9 +250,11 @@ public class RushSpawner
             if (groups.Count == 0) return null;
             list = groups.OrderBy(kv => kv.Key).First().Value;   // 指定のグループが無ければ最初のグループ
         }
-        if (bagLevel != level) { bag.Clear(); bagLevel = level; }   // レベルが変わったら最初から
+        if (bagLevel != level) { bag.Clear(); bagLevel = level; bagFilled = false; }   // レベルが変わったら最初から
         if (bag.Count == 0)
         {
+            if (bagFilled && StopWhenEmpty) return null;   // 出し切った：もう出さない
+            bagFilled = true;
             DrawnInGroup = 0; GroupDrawSize = list.Count;
             bag.AddRange(list);
             for (int i = bag.Count - 1; i > 0; i--)   // シャッフル

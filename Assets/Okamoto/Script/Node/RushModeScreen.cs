@@ -105,6 +105,7 @@ public class RushModeScreen : MonoBehaviour
     public bool nodesAboveLimbs = true;                  // true = ノードを四肢の絵より上に出す（欠損の暗がりは、ノードにはかからなくなる）。false = 従来（四肢が上で、暗がりがノードを隠す）
 
     [Header("四肢欠損の彼岸花演出（素材が無ければ従来どおり）")]
+    public bool useBaseNoLimbs = false;                  // false = 「四肢なしの人体図（Base No Limbs Sprite）」と、手足の切り抜き・彼岸花を使わない（いったん外す。Live2D だけを出したいとき）。true = 従来どおり
     public bool useLimbBloom = true;                     // true = 欠損した部位の手足を消して彼岸花を咲かせる
     public string limbBloomResources = "Higanbana";      // 素材を置いた Resources 以下のフォルダ（Assets/Resources/Higanbana）
     public HiganbanaLimbs.Direction bloomDirection = HiganbanaLimbs.Direction.FromTip;   // FromTip = 指先・つま先から / FromRoot = 付け根から
@@ -157,6 +158,7 @@ public class RushModeScreen : MonoBehaviour
 
     [Header("ラッシュ（出現・レベル）")]
     public float rushSeconds = 60f;                      // 全体の制限時間（秒）
+    public bool clearWhenNodesExhausted = true;          // true = CSV のノードを最後のレベルまで全部出し終えたら、新しいノードは出さず、流れているノードが回収されたらクリア（false = 従来どおり、袋を詰め直して時間切れまで出し続ける）
     public float firstSpawnDelay = 1f;                   // 最初のノードが出るまでの秒数
     [Range(0f, 0.5f)] public float spawnJitter = 0.15f;  // 出現間隔のばらつき（±割合）
     public bool logGroupChange = true;                   // true = レベル（ノードグループ）が切り替わったとき・ノードが出るたびに Console へログを出す
@@ -400,6 +402,8 @@ public class RushModeScreen : MonoBehaviour
     public float live2dPadding = 1.05f;                  // 写す範囲の余白（1 = モデルぴったり。大きいほど小さく写る）
     public float live2dViewZoom = 1f;                    // 写す大きさ（大きいほど大きく写る）
     public Vector2 live2dViewOffset = Vector2.zero;      // 写す位置のずれ（Live2D 側の座標。右・上が正。顔や足が切れるときに）
+    public bool live2dInFront = true;                    // true = Live2D を、人体図（とその子の切り抜き・彼岸花）より前に出す。顔のノイズ・線・ノードは、Live2D より前のまま
+    public float live2dWaitSeconds = 3f;                 // 再生してから、Live2D が写るのを待つ秒数。この間に写らなければ、元の女の子の絵のままにする（ビルドで Live2D の形が組み上がるのが遅いときのため）
     public float live2dTextureScale = 1.5f;              // 画質（表示サイズに対する倍率。上げるほどきれい・重い）
 
 
@@ -1103,7 +1107,13 @@ public class RushModeScreen : MonoBehaviour
             bar.enabled = false;
             faceBars.Add(bar);
         }
-        if (centerSprite == null)
+        if (centerSprite == null && live2dModel != null)
+        {
+            // Live2D を使うときは、仮の黄色い板と文字は出さない（透明にして、Live2D だけを写す）
+            centerImage.sprite = UIShapes.White;
+            centerImage.color = Color.clear;
+        }
+        else if (centerSprite == null)
         {
             centerImage.sprite = UIShapes.White;
             centerImage.color = new Color(0.93f, 0.87f, 0.72f);
@@ -1155,25 +1165,210 @@ public class RushModeScreen : MonoBehaviour
     /// ゲーム画面の中の 1 枚の絵になるので、背景 → Live2D → 線・回収点・ノード・UI の順に重なり、拡大演出・リザルトでも使える。
     /// Live2D 側（位置・Layer・描画の設定など）は何も変えない
     /// </summary>
+    int live2dToken;
+
+    /// <summary>Live2D の見た目の大きさ（Renderer の範囲）。形がまだ組み上がっていなくて 0 のときは false</summary>
+    bool TryMeasureLive2D(out Bounds b)
+    {
+        b = default; bool any = false;
+        foreach (var r in live2dModel.GetComponentsInChildren<Renderer>(true))
+        {
+            var rb = r.bounds;
+            if (rb.size.x < 0.001f || rb.size.y < 0.001f) continue;   // まだ形が無い
+            if (!any) { b = rb; any = true; } else b.Encapsulate(rb);
+        }
+        return any;
+    }
+
+    /// <summary>専用カメラの位置・写す範囲を、Live2D の範囲 b に合わせる</summary>
+    void FrameLive2DCamera(Bounds b)
+    {
+        if (live2dCamera == null) return;
+        float aspect = centerSize.x / Mathf.Max(1f, centerSize.y);
+        float halfH = Mathf.Max(b.extents.y, b.extents.x / Mathf.Max(0.01f, aspect));
+        live2dCamera.orthographicSize = halfH * Mathf.Max(0.1f, live2dPadding) / Mathf.Max(0.01f, live2dViewZoom);
+        live2dCamera.farClipPlane = 100f + b.size.z * 2f;
+        live2dCamera.transform.position = new Vector3(b.center.x + live2dViewOffset.x, b.center.y + live2dViewOffset.y, b.min.z - 50f);
+        live2dCamera.transform.rotation = Quaternion.identity;
+    }
+
+    /// <summary>元の女の子の絵と手足の切り抜きを隠す（Live2D が写っているのを確かめてから）</summary>
+    void HideOriginalFigure()
+    {
+        if (centerImage != null)
+        {
+            centerImage.enabled = false;   // もとの女の子の絵だけ隠す
+            var ph = centerImage.transform.Find("Placeholder");
+            if (ph != null) ph.gameObject.SetActive(false);   // 仮の文字も
+        }
+        // （四肢の切り抜き・彼岸花は子なので残す）（四肢の切り抜き・彼岸花は子なので残す）
+        foreach (var l in new[] { leftArm, rightArm, leftLeg, rightLeg })   // 元絵の手足の切り抜きも隠す（Live2D と重ならないように）
+            if (l != null && l.limbImage != null) l.limbImage.enabled = false;
+    }
+
+    /// <summary>専用カメラの映像に、何か（透明でない部分）が写っているか</summary>
+    bool Live2DHasPixels()
+    {
+        if (live2dTexture == null) return false;
+        try
+        {
+            var small = RenderTexture.GetTemporary(64, 64, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(live2dTexture, small);
+            var prev = RenderTexture.active;
+            RenderTexture.active = small;
+            var rd = new Texture2D(64, 64, TextureFormat.RGBA32, false);
+            rd.ReadPixels(new Rect(0, 0, 64, 64), 0, 0);
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(small);
+            var px = rd.GetPixels32();
+            Destroy(rd);
+            int n = 0;
+            for (int i = 0; i < px.Length; i++) if (px[i].a > 12 || px[i].r + px[i].g + px[i].b > 24) n++;   // 透明な背景（0,0,0,0）以外
+            return n > 20;
+        }
+        catch (System.Exception e) { Debug.LogWarning("[Live2D] 映像の確認に失敗: " + e.Message); return false; }
+    }
+
+    /// <summary>
+    /// ビルドで Live2D の形が組み上がるのが遅くても写るように、数フレーム待って測り直し、
+    /// 実際に写っているのを確かめてから、元の女の子の絵を隠す。写らなければ、元の絵をそのまま残す
+    /// </summary>
+    /// <summary>
+    /// ビルドでは Live2D の形・マテリアルが更新されないまま（見えない用のマテリアルのまま）になることがあるため、
+    /// Cubism に「今すぐ更新して」と頼む（Cubism の型は名前で探すので、Cubism が無くてもコンパイルは通る）
+    /// </summary>
+    void ForceUpdateLive2D(string when)
+    {
+        try
+        {
+            int called = 0;
+            foreach (var c in live2dModel.GetComponentsInChildren<Component>(true))
+            {
+                if (c == null) continue;
+                var t = c.GetType();
+                string n = t.Name;
+                string method = n == "CubismModel" ? "ForceUpdateNow" : (n == "CubismUpdateController" ? "Refresh" : null);
+                if (method == null) continue;
+                var m = t.GetMethod(method, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, System.Type.EmptyTypes, null);
+                if (m == null) { Debug.Log($"[Live2D] {n}.{method} が見つかりません"); continue; }
+                m.Invoke(c, null); called++;
+            }
+            var names = new System.Collections.Generic.HashSet<string>();
+            int big = 0;
+            foreach (var r in live2dModel.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.sharedMaterial != null && r.sharedMaterial.shader != null) names.Add(r.sharedMaterial.shader.name);
+                if (r.bounds.size.x > 0.001f) big++;
+            }
+            Debug.Log($"[Live2D] 更新依頼（{when}）：呼んだ数={called} / 形のある Renderer={big} / シェーダー={string.Join(", ", names)}");
+        }
+        catch (System.Exception e) { Debug.LogWarning("[Live2D] 更新依頼に失敗：" + (e.InnerException != null ? e.InnerException.Message : e.Message)); }
+    }
+
+    IEnumerator Live2DFitRoutine(int token, bool framed)
+    {
+        float t0 = Time.unscaledTime, limit = Mathf.Max(0.5f, live2dWaitSeconds);
+        int tries = 0;
+        bool ok = false;
+        ForceUpdateLive2D("開始時");
+        bool forced2 = false;
+        while (Time.unscaledTime - t0 < limit)
+        {
+            yield return null;
+            if (!forced2 && Time.unscaledTime - t0 > 0.5f) { forced2 = true; ForceUpdateLive2D("0.5秒後"); framed = false; }
+            if (token != live2dToken || live2dCamera == null || live2dModel == null)
+            {
+                Debug.LogWarning($"[Live2D] 確認を途中でやめました：作り直し={token != live2dToken} / カメラ消失={live2dCamera == null} / Live2Dモデル消失={live2dModel == null}");
+                yield break;
+            }
+            if (!framed && TryMeasureLive2D(out var b)) { FrameLive2DCamera(b); framed = true; Debug.Log($"[Live2D] 写す範囲を測りました（{Time.unscaledTime - t0:0.00}秒後）: 中心 {b.center} / 大きさ {b.size}"); }
+            if (++tries % 3 != 0) continue;
+            yield return new WaitForEndOfFrame();
+            if (token != live2dToken || live2dCamera == null)
+            {
+                Debug.LogWarning($"[Live2D] 確認を途中でやめました（描画後）：作り直し={token != live2dToken} / カメラ消失={live2dCamera == null}");
+                yield break;
+            }
+            // 測れていれば、写っていればすぐ採用。測れていなければ、1.5 秒待っても測れないとき、仮の範囲で写っていれば採用
+            if ((framed || Time.unscaledTime - t0 > Mathf.Min(1.5f, limit * 0.5f)) && Live2DHasPixels()) { ok = true; break; }
+        }
+        if (token != live2dToken) yield break;
+        if (ok)
+        {
+            HideOriginalFigure();
+            Debug.Log("[Live2D] 映像が写っているのを確認 → 元の女の子の絵を隠しました");
+        }
+        else
+        {
+            Debug.Log("[Live2D] 詳細：" + DescribeLive2D());
+            Debug.LogWarning($"[Live2D] 映像が写りませんでした → 元の女の子の絵をそのまま表示します。" +
+                             $" 有効={live2dModel.activeInHierarchy} / Layer={live2dModel.layer}({LayerMask.LayerToName(live2dModel.layer)}) / Renderer数={live2dModel.GetComponentsInChildren<Renderer>(true).Length}" +
+                             $" / 範囲を測れた={framed} / カメラ位置={live2dCamera.transform.position} / 範囲サイズ={live2dCamera.orthographicSize}" +
+                             $" / 映像={live2dTexture.width}x{live2dTexture.height}。Graphics の Always Included Shaders に Live2D のシェーダー（Live2D/Cubism）が入っているか確認してください");
+        }
+    }
+
+    /// <summary>映らないときの調査用：描画方式・シェーダー・マテリアルの状態をまとめた文字列</summary>
+    string DescribeLive2D()
+    {
+        var sb = new System.Text.StringBuilder();
+        try
+        {
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            sb.Append("描画方式=").Append(rp != null ? rp.GetType().Name + "(" + rp.name + ")" : "Built-in");
+            sb.Append(" / API=").Append(SystemInfo.graphicsDeviceType);
+            sb.Append(" / 色空間=").Append(QualitySettings.activeColorSpace);
+            var rs = live2dModel.GetComponentsInChildren<Renderer>(true);
+            int enabledN = 0, noMat = 0, unsupported = 0, hasMask = 0;
+            var names = new System.Collections.Generic.HashSet<string>();
+            foreach (var r in rs)
+            {
+                if (r.enabled) enabledN++;
+                var m = r.sharedMaterial;
+                if (m == null) { noMat++; continue; }
+                if (m.shader != null)
+                {
+                    names.Add(m.shader.name);
+                    if (!m.shader.isSupported) unsupported++;
+                }
+                var kw = m.shaderKeywords;
+                for (int i = 0; i < kw.Length; i++) if (kw[i].ToUpper().Contains("MASK")) { hasMask++; break; }
+            }
+            sb.Append(" / Renderer ").Append(rs.Length).Append("個（有効 ").Append(enabledN).Append("・Material無し ").Append(noMat)
+              .Append("・シェーダー非対応 ").Append(unsupported).Append("・マスク付き ").Append(hasMask).Append("）");
+            sb.Append(" / シェーダー=").Append(string.Join(", ", names));
+            if (rs.Length > 0)
+            {
+                var r0 = rs[0];
+                sb.Append(" / 先頭 ").Append(r0.name).Append(" Layer=").Append(r0.gameObject.layer).Append(" 範囲=").Append(r0.bounds.center).Append(" ").Append(r0.bounds.size);
+            }
+            if (live2dCamera != null)
+                sb.Append(" / カメラ near=").Append(live2dCamera.nearClipPlane).Append(" far=").Append(live2dCamera.farClipPlane)
+                  .Append(" 向き=").Append(live2dCamera.transform.forward).Append(" 有効=").Append(live2dCamera.enabled)
+                  .Append(" cullingMask=").Append(live2dCamera.cullingMask).Append(" 位置=").Append(live2dCamera.transform.position);
+            sb.Append(" / モデル位置=").Append(live2dModel.transform.position).Append(" 拡大=").Append(live2dModel.transform.lossyScale);
+        }
+        catch (System.Exception e) { sb.Append("（調査中にエラー：").Append(e.Message).Append("）"); }
+        return sb.ToString();
+    }
+
     void SetupLive2DView(GameObject canvasGo)
     {
         ReleaseLive2DView();
-        if (live2dModel == null || centerImage == null) return;
-
-        // 写す範囲：Live2D の見た目の大きさ（Renderer の範囲）
-        Bounds b = default;
-        bool any = false;
-        foreach (var r in live2dModel.GetComponentsInChildren<Renderer>(true))
+        live2dToken++;
+        if (live2dModel == null || centerImage == null)
         {
-            if (!any) { b = r.bounds; any = true; }
-            else b.Encapsulate(r.bounds);
+            Debug.LogWarning($"[Live2D] 準備を中止：Live2D Model の指定={(live2dModel != null ? "あり" : "なし(None)")} / 人体図の Image={(centerImage != null ? "あり" : "なし")}");
+            return;
         }
-        if (!any || b.size.x < 0.001f || b.size.y < 0.001f)   // まだ見た目の大きさが取れないとき（初期化前など）は仮の範囲
+        Debug.Log($"[Live2D] 準備開始：{live2dModel.name} / 有効={live2dModel.activeInHierarchy} / Layer={live2dModel.layer} / Renderer数={live2dModel.GetComponentsInChildren<Renderer>(true).Length}");
+
+        // 写す範囲：Live2D の見た目の大きさ（Renderer の範囲）。まだ測れないときは仮の範囲（あとで測り直す）
+        bool measured = TryMeasureLive2D(out Bounds b);
+        if (!measured)
             b = new Bounds(live2dModel.transform.position, Vector3.one * Mathf.Max(1f, live2dModel.transform.lossyScale.y) * 2f);
 
         Vector2 viewSize = centerSize;
-        float aspect = viewSize.x / Mathf.Max(1f, viewSize.y);
-        float halfH = Mathf.Max(b.extents.y, b.extents.x / Mathf.Max(0.01f, aspect));
 
         // 映像を受ける画像
         int tw = Mathf.Clamp(Mathf.RoundToInt(viewSize.x * live2dTextureScale), 64, 4096);
@@ -1186,27 +1381,23 @@ public class RushModeScreen : MonoBehaviour
         camGo.transform.SetParent(canvasGo.transform, false);
         live2dCamera = camGo.AddComponent<Camera>();
         live2dCamera.orthographic = true;
-        live2dCamera.orthographicSize = halfH * Mathf.Max(0.1f, live2dPadding) / Mathf.Max(0.01f, live2dViewZoom);
         live2dCamera.clearFlags = CameraClearFlags.SolidColor;
         live2dCamera.backgroundColor = new Color(0, 0, 0, 0);
         live2dCamera.cullingMask = 1 << live2dModel.layer;
         live2dCamera.nearClipPlane = 0.01f;
-        live2dCamera.farClipPlane = 100f + b.size.z * 2f;
         live2dCamera.depth = -100;
         live2dCamera.targetTexture = live2dTexture;
-        camGo.transform.position = new Vector3(b.center.x + live2dViewOffset.x, b.center.y + live2dViewOffset.y, b.min.z - 50f);
-        camGo.transform.rotation = Quaternion.identity;
+        FrameLive2DCamera(b);
 
         // 女の子の絵の位置に貼る
         var rt = UIShapes.CreateRect(centerImage.transform.parent, "Live2DView", centerOffset, viewSize);
-        rt.SetSiblingIndex(centerImage.transform.GetSiblingIndex());
+        rt.SetSiblingIndex(centerImage.transform.GetSiblingIndex() + (live2dInFront ? 1 : 0));   // 人体図のすぐ上（前）／すぐ下（後ろ）
         live2dView = rt.gameObject.AddComponent<RawImage>();
         live2dView.texture = live2dTexture;
         live2dView.raycastTarget = false;
 
-        centerImage.enabled = false;   // もとの女の子の絵だけ隠す（四肢の切り抜き・彼岸花は子なので残す）
-        foreach (var l in new[] { leftArm, rightArm, leftLeg, rightLeg })   // 元絵の手足の切り抜きも隠す（Live2D と重ならないように）
-            if (l != null && l.limbImage != null) l.limbImage.enabled = false;
+        if (Application.isPlaying) StartCoroutine(Live2DFitRoutine(live2dToken, measured));   // 写っているのを確かめてから、元の絵を隠す
+        else HideOriginalFigure();                                                            // 非再生中のプレビューは、従来どおり
     }
 
     void ReleaseLive2DView()
@@ -1678,8 +1869,10 @@ public class RushModeScreen : MonoBehaviour
         timeLeft = rushSeconds;
         nextSpawn = firstSpawnDelay;
         SetRouteInteractable(true);
+        rushSpawner.StopWhenEmpty = clearWhenNodesExhausted;
+        bool allOut = false;
 
-        while (timeLeft > 0f)
+        while (timeLeft > 0f && !allOut)
         {
             if (CurrentPhase == Phase.GameOver) yield break;
             if (freeze) { yield return null; continue; }   // 欠損ズーム演出中は時間も出現も止める
@@ -1695,13 +1888,19 @@ public class RushModeScreen : MonoBehaviour
                 SpawnRush();
                 float j = 1f + Random.Range(-spawnJitter, spawnJitter);
                 nextSpawn += Mathf.Max(0.2f, EffectiveInterval * j);
+                if (clearWhenNodesExhausted && levelIndex >= rushSpawner.Levels.Count - 1 && rushSpawner.IsExhausted(currentLevel))
+                {
+                    allOut = true;   // 最後のレベルのノードも出し終えた
+                    Debug.Log($"<color=#ffd24a>[ラッシュ] 経過 {rushElapsed:0.0}s：ノードをすべて出し終えました（{spawnCount}個）。流れているノードが回収されたらクリアです</color>");
+                    break;
+                }
             }
 
             UpdateMoving(dt);
             yield return null;
         }
 
-        // 時間切れ：新しいノードは出さず、流れているノードが回収されるまで待つ
+        // 時間切れ／ノードを出し終えた：新しいノードは出さず、流れているノードが回収されるまで待つ
         CurrentPhase = Phase.Execute;
         SetRouteInteractable(false);
         if (drawing) CancelDrawing();
@@ -2878,7 +3077,7 @@ public class RushModeScreen : MonoBehaviour
 
     void BuildLimbBloom()
     {
-        if (!useLimbBloom || centerImage == null) return;
+        if (!useLimbBloom || !useBaseNoLimbs || centerImage == null) return;   // useBaseNoLimbs が false のときは、四肢なしの人体図を使わない
         Sprite baseSprite = baseNoLimbsSprite != null
             ? baseNoLimbsSprite
             : HiganbanaLimbs.LoadSprite(limbBloomResources, "base_no_limbs");
