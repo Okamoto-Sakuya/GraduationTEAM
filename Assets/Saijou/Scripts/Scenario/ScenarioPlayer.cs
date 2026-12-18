@@ -116,6 +116,10 @@ public class ScenarioPlayer : MonoBehaviour
         else
         {
             Next();
+
+            // 最後のセリフだった場合は、そのまま次のシーンへ移動する
+            if (isScenarioEnded)
+                LoadNextScene();
         }
     }
 

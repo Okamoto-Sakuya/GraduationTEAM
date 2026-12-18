@@ -771,7 +771,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: New Text
+  m_text: "\u624B\u8DB3\u3092\u7E1B\u308B\u7E04\u304C\u30AD\u30EA\u30AD\u30EA\u3068\u7DE0\u3081\u4ED8\u3051\u308B\u3002"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: cff45c0da0ed4244aabe5a83f7c5080d, type: 2}
   m_sharedMaterial: {fileID: -1621428474759774760, guid: cff45c0da0ed4244aabe5a83f7c5080d, type: 2}
@@ -1903,6 +1903,9 @@ MonoBehaviour:
   leftX: -350
   rightX: 350
   darkColor: {r: 0.2924528, g: 0.28555533, b: 0.28555533, a: 1}
+  darkenTime: 0.3
+  fadeTime: 0.3
+  moveTime: 0.3
 --- !u!4 &922107392
 Transform:
   m_ObjectHideFlags: 0
