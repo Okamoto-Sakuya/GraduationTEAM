@@ -82,6 +82,10 @@ public class ScenarioPlayer : MonoBehaviour
     }
     private void Update()
     {
+        // フェード中は操作を受け付けない
+        if (SceneFader.IsFading)
+            return;
+
         // UIが非表示の間は、クリックで文章を進めない
         if (buttonManager != null && !buttonManager.IsUIVisible)
             return;
@@ -183,6 +187,10 @@ public class ScenarioPlayer : MonoBehaviour
 
         // 表示文字数を0にする
         messageText.maxVisibleCharacters = 0;
+
+        // フェードが終わるまで文字を出さない
+        while (SceneFader.IsFading)
+            yield return null;
 
         // スキップ中でなければ1文字ずつ表示する
         for (int i = 1; i <= totalCharacters; i++)
@@ -398,7 +406,7 @@ public class ScenarioPlayer : MonoBehaviour
         else if (lowerType == "girlstageend")
             CharacterSelectRequest.Set(CharacterSelectRequest.Panel.Girl);
 
-        SceneManager.LoadScene(sceneName);
+        SceneFader.LoadScene(sceneName);
     }
 
     // startId から nextId をたどって、そのまとまりの最後の行を返す
