@@ -8,7 +8,7 @@ public class MouseSensController : MonoBehaviour
     [SerializeField]
     RectTransform cursor;
 
-    float add = 100.0f;
+    float add = 50.0f;
 
     void Update()
     {
