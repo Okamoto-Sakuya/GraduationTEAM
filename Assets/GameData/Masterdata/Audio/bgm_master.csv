@@ -1,0 +1,10 @@
+,,確認用
+name,volume,使用箇所
+bgm_title,1,タイトル画面から、ストーリー画面に行くまで
+bgm_story_main,1,基本、ストーリー中に流れる
+bgm_main_rush1,1,ラッシュステージ1で流れる
+bgm_main_rush2,1,ラッシュステージ2で流れる
+bgm_main_logic1,1,ロジックステージ1で流れる
+bgm_main_logic2,1,ロジックステージ2で流れる
+bgm_result_clear,1,
+bgm_result_gameover,1,
