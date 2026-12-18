@@ -96,6 +96,21 @@ public class LogicModeScreen : MonoBehaviour
 
     [Header("画像差し替え（空欄なら仮の図形のまま。画像は Texture Type を Sprite (2D and UI) に）")]
     public Sprite backgroundSprite;                      // 背景（画面全体 1920×1080 に引き伸ばし）
+    [Range(0f, 1f)] public float backgroundDarkness = 0.45f;   // 背景を暗くする強さ（0 = そのまま）
+
+    [Header("ノード回収時の背景の点滅（背景の画像そのものを 明るく／暗く する）")]
+    public bool useCollectFlash = true;
+    public Shader backgroundFlashShader;                  // UIBackgroundFlash.shader（空欄なら名前で探す。ビルドでは入れておく）
+    public float collectGoodBrightness = 1.6f;            // 成功：背景の明るさ（1 = そのまま。大きいほど白っぽく）
+    [Range(0f, 1f)] public float collectGoodSaturation = 0.55f;   // 成功：背景の色の濃さ（小さいほど白っぽい）
+    [Range(0f, 1f)] public float collectBadBrightness = 0.45f;    // 失敗：背景の明るさ（小さいほど黒く）
+    public float collectFlashDecay = 4.5f;                // 消える速さ（大きいほど早い）
+
+    [Header("SAN の演出（文字化け・顔のノイズ）")]
+    public bool useSanGlitch = true;
+    [Tooltip("女の子の絵の中の顔の位置（0〜1、左下が原点）")]
+    public Rect faceRect = new Rect(0.408f, 0.667f, 0.184f, 0.138f);
+    public float sanGlitchFrequency = 2.2f;               // SAN 0 のとき 1 秒あたり何回くらい乱れるか
     public Sprite armSprite;                             // 腕の回収点（今は ▼）
     public Sprite legSprite;                             // 足の回収点（今は ▲）
     public Vector2 limbIconSize = new Vector2(78, 78);   // 回収点の画像サイズ（px）
@@ -176,6 +191,9 @@ public class LogicModeScreen : MonoBehaviour
     [Header("クリア記録（キャラセレクトに反映）")]
     public bool markClearedOnClear = true;               // true = ステージクリア時に FogStageController.MarkCleared を呼ぶ
     public string clearCharacter = "Daughter";           // どのキャラのステージか（FogStageController と同じ名前）
+
+    [Header("情報ウィンドウ（InfoWindow.cs ／ infowindow_master.csv。チュートリアル・初めてのノードの説明など）")]
+    public bool useInfoWindow = true;
 
     [Header("デバッグ")]
     public bool debugKeys = true;                        // true = P キーで即ゲームオーバー / O キーで即クリア（リリース前に外す）
@@ -712,8 +730,8 @@ public class LogicModeScreen : MonoBehaviour
     {
         if (!Application.isPlaying) return;
 
-        // ヘルプを開いている間は操作を受け付けない（ゲームは HelpWindow 側で一時停止）
-        if (HelpWindow.IsOpen)
+        // ヘルプ・情報ウィンドウを開いている間は操作を受け付けない（ゲームはそれぞれの側で一時停止）
+        if (HelpWindow.IsOpen || InfoWindow.IsOpen)
         {
             if (drawing) CancelDrawing();
             return;
@@ -751,6 +769,8 @@ public class LogicModeScreen : MonoBehaviour
         UpdateViolationVisuals();
         UpdateStatus();
         UpdateDanger(Time.unscaledDeltaTime);   // ゲームオーバー中（timeScale=0）も動かす
+        UpdateBgFx(Time.deltaTime);
+        UpdateGlitch(Time.deltaTime);
     }
 
     // ======================= 編集用プレビュー（非再生中） =======================
@@ -989,9 +1009,12 @@ public class LogicModeScreen : MonoBehaviour
 
         root = UIShapes.CreateRect(canvasGo.transform, "GameScreen", Vector2.zero, new Vector2(1920, 1080));
         root.gameObject.AddComponent<RectMask2D>();
-        UIShapes.CreateImage(root, "Background", Vector2.zero, new Vector2(1920, 1080),
+        bgImage = UIShapes.CreateImage(root, "Background", Vector2.zero, new Vector2(1920, 1080),
                              backgroundSprite != null ? backgroundSprite : UIShapes.White,
                              backgroundSprite != null ? Color.white : Color.black);
+        bgDim = UIShapes.CreateImage(root, "BackgroundDim", Vector2.zero, new Vector2(1920, 1080), UIShapes.White, new Color(0.016f, 0f, 0.008f, backgroundDarkness));
+        bgDim.raycastTarget = false;
+        SetupBgFlash();
 
         // ノードの見た目（ProtoNode が参照）
         ProtoNode.GoodSprite = nodeGoodSprite;
@@ -1682,6 +1705,7 @@ public class LogicModeScreen : MonoBehaviour
 
     IEnumerator GameLoop()
     {
+        var shownTypes = new HashSet<int>();   // このステージで説明を出したノードの種類
         for (problemIndex = 0; problemIndex < problemCount; problemIndex++)
         {
             var problem = GenerateProblem();
@@ -1689,6 +1713,8 @@ public class LogicModeScreen : MonoBehaviour
 
             // --- 問題準備フェーズ ---
             CurrentPhase = Phase.Preview;
+            if (problemIndex == 0) yield return ShowInfo("stage_start");   // ステージの始め（チュートリアルなど）
+            yield return ShowInfo("phase_preview");
             var previews = new List<ProtoNode>();
             var perLine = new int[lines.Count];
             for (int i = 0; i < problem.Count; i++)
@@ -1702,11 +1728,13 @@ public class LogicModeScreen : MonoBehaviour
                 n.Rect.anchoredPosition = line.Sample(pd);
                 PlaceOrderBadge(n, line, pd);
                 previews.Add(n);
+                if (shownTypes.Add(problem[i].type)) yield return ShowInfo("first_node", problem[i].type);   // 初めて出た種類の説明
                 yield return new WaitForSeconds(previewRevealInterval);
             }
 
             // --- 経路フェーズ（硬さ選択・造線） ---
             CurrentPhase = Phase.Route;
+            yield return ShowInfo("phase_route");
             executeRequested = false;
             timeLeft = routePhaseSeconds;
             SetRouteInteractable(true);
@@ -1720,6 +1748,7 @@ public class LogicModeScreen : MonoBehaviour
 
             // --- 実行フェーズ（操作不可） ---
             CurrentPhase = Phase.Execute;
+            yield return ShowInfo("phase_execute");
             int spawned = 0;
             float t = 0f;
             while (spawned < problem.Count || moving.Count > 0)
@@ -1742,6 +1771,14 @@ public class LogicModeScreen : MonoBehaviour
         }
 
         StageClear();
+    }
+
+    /// <summary>InfoWindow（infowindow_master.csv）を出す。出たら閉じるまで待つ（開いている間は Time.timeScale = 0）</summary>
+    IEnumerator ShowInfo(string trigger, int value = 0)
+    {
+        if (!useInfoWindow || !Application.isPlaying) yield break;
+        if (!InfoWindow.Trigger(trigger, stageNumber, value, "logic")) yield break;
+        while (InfoWindow.IsOpen) yield return null;
     }
 
     /// <summary>
@@ -2757,6 +2794,8 @@ public class LogicModeScreen : MonoBehaviour
         AddScore(Mathf.RoundToInt(st.Score(bad, lv) * rate));
         if (sanLoss > 0f) san = Mathf.Max(0f, san - sanLoss);
         (bad ? badCollected : goodCollected)[lv - 1]++;
+        CollectFlash(bad, limb);              // 背景の点滅（成功＝青白い／失敗＝赤い）
+        if (sanLoss > 0f) GlitchKick();       // SAN が減った → 文字化け・顔のノイズ
 
         if (m.record != null)
         {
@@ -2859,7 +2898,11 @@ public class LogicModeScreen : MonoBehaviour
 
         zoomRoutine = null;   // 自分自身を止めないように先に外す
         ResetZoom();
-        if (pendingGameOver) { pendingGameOver = false; GameOver(); }
+        if (pendingGameOver) { pendingGameOver = false; GameOver(); yield break; }
+        // 部位を失ったときの説明（出ている間はゲームを止めておく）
+        zooming = true;
+        yield return ShowInfo("limb_lost");
+        zooming = false;
     }
 
     IEnumerator ZoomStep(Vector2 focus, float from, float to)
@@ -3055,6 +3098,7 @@ public class LogicModeScreen : MonoBehaviour
         Time.timeScale = 0f;
         FinishSpawnLog("ゲームオーバー");
         ShowResult(false);
+        if (useInfoWindow) InfoWindow.Trigger("game_over", stageNumber, 0, "logic");
     }
 
     /// <summary>ステージクリア：クリアを記録してリザルト画面を出す</summary>
@@ -3073,6 +3117,7 @@ public class LogicModeScreen : MonoBehaviour
 
         FinishSpawnLog("クリア");
         ShowResult(true);
+        if (useInfoWindow) InfoWindow.Trigger("stage_clear", stageNumber, 0, "logic");
     }
 
     /// <summary>シーン名 LogicScene〇 → ステージ番号（全角数字も可）</summary>
@@ -3219,6 +3264,206 @@ public class LogicModeScreen : MonoBehaviour
     {
         string[] s = { a, b, c };
         for (int i = 0; i < infoTexts.Length; i++) if (infoTexts[i] != null) infoTexts[i].text = s[i];
+    }
+
+    // ======================= 背景の点滅（ノード回収） =======================
+    // 背景の画像そのものを、成功なら白っぽく明るく、失敗なら黒く沈める（画面に色を重ねるのではない）
+    Image bgImage, bgDim;
+    Material bgFlashMat;
+    float bgFlashK;
+    bool bgFlashBad;
+
+    void SetupBgFlash()
+    {
+        if (bgImage == null) return;
+        var sh = backgroundFlashShader != null ? backgroundFlashShader : Shader.Find("Hiso/UIBackgroundFlash");
+        if (sh == null)
+        {
+            if (Application.isPlaying) Debug.LogWarning("[LogicMode] UIBackgroundFlash.shader が見つかりません → 回収時は背景を暗くするだけになります（Inspector の Background Flash Shader に入れてください）");
+            return;
+        }
+        bgFlashMat = new Material(sh) { hideFlags = HideFlags.DontSave };
+        bgImage.material = bgFlashMat;
+    }
+
+    void CollectFlash(bool bad, Limb limb)
+    {
+        if (!useCollectFlash || bgImage == null) return;
+        bgFlashBad = bad;
+        bgFlashK = 1f;
+    }
+
+    void UpdateBgFx(float dt)
+    {
+        if (bgDim != null) bgDim.color = new Color(0.016f, 0f, 0.008f, backgroundDarkness);
+        if (bgImage == null) return;
+        bgFlashK = Mathf.Max(0f, bgFlashK - dt * collectFlashDecay * (0.4f + bgFlashK));
+        float bright = bgFlashBad ? Mathf.Lerp(1f, collectBadBrightness, bgFlashK) : Mathf.Lerp(1f, collectGoodBrightness, bgFlashK);
+        float sat = bgFlashBad ? 1f : Mathf.Lerp(1f, collectGoodSaturation, bgFlashK);
+        if (bgFlashMat != null)
+        {
+            bgFlashMat.SetFloat("_Brightness", bright);
+            bgFlashMat.SetFloat("_Saturation", sat);
+        }
+        else
+        {
+            // シェーダーが無いとき：暗くする方だけ（色を掛けるだけでは明るくできない）
+            float v = Mathf.Min(1f, bright);
+            var baseCol = backgroundSprite != null ? Color.white : Color.black;
+            bgImage.color = new Color(baseCol.r * v, baseCol.g * v, baseCol.b * v, 1f);
+        }
+    }
+
+    // ======================= SAN の演出：文字化け・顔のノイズ =======================
+    // SAN が減った瞬間に強く乱れる。SAN が低いほど、何もしなくても乱れる回数と強さが増える。
+    float glitch;                     // 今の乱れの強さ 0〜1
+    float glitchTick;
+    readonly System.Random glitchRnd = new System.Random();
+    readonly Dictionary<Text, string[]> glitchTexts = new Dictionary<Text, string[]>();   // [元の文字, 化けた文字]
+    const string GlitchChars = "縺繧譁蛻荳ｦ繝ｳ逕ｻ髱｢蜿門ｾ礼ｵ先棡▓▒░╋※＃∴";
+    RectTransform faceFx;
+    RawImage[] faceStrips;
+    RawImage faceRed, faceCyan;
+    Image[] faceSpecks;
+
+    float SanLow => maxSan > 0f ? 1f - Mathf.Clamp01(san / maxSan) : 0f;
+
+    void GlitchKick() { if (useSanGlitch) glitch = Mathf.Max(glitch, 0.5f + 0.5f * SanLow); }
+
+    void UpdateGlitch(float dt)
+    {
+        if (!Application.isPlaying) return;
+        float s = SanLow;
+        if (useSanGlitch && dt > 0f && s > 0.15f && Random.value < dt * (0.15f + sanGlitchFrequency * s * s))
+            glitch = Mathf.Max(glitch, (0.2f + 0.6f * s) * (0.5f + 0.5f * Random.value));
+        glitch = Mathf.Max(0f, glitch - Time.unscaledDeltaTime * 2.4f);   // 止まっている間も消えていく
+        glitchTick -= Time.unscaledDeltaTime;
+        bool reseed = glitchTick <= 0f;
+        if (reseed) glitchTick = 0.07f;
+        GlitchTexts(reseed);
+        GlitchFace(reseed);
+    }
+
+    // 画面の文字を化けさせる（ゲームが文字を書き換えたら、それを新しい元の文字として扱う）
+    void GlitchTexts(bool reseed)
+    {
+        if (glitch < 0.08f)
+        {
+            if (glitchTexts.Count == 0) return;
+            foreach (var kv in glitchTexts) if (kv.Key != null && kv.Key.text == kv.Value[1]) kv.Key.text = kv.Value[0];
+            glitchTexts.Clear();
+            return;
+        }
+        if (!reseed || root == null) return;
+        foreach (var t in root.GetComponentsInChildren<Text>())
+        {
+            string cur = t.text;
+            string orig = glitchTexts.TryGetValue(t, out var g) && cur == g[1] ? g[0] : cur;
+            string shown = Garble(orig);
+            t.text = shown;
+            glitchTexts[t] = new[] { orig, shown };
+        }
+    }
+
+    string Garble(string text)
+    {
+        if (string.IsNullOrEmpty(text) || glitchRnd.NextDouble() > glitch * 1.2f) return text;
+        var sb = new System.Text.StringBuilder(text.Length);
+        bool tag = false;
+        foreach (char ch in text)
+        {
+            if (ch == '<') tag = true;
+            if (!tag && ch != ' ' && ch != '\n' && glitchRnd.NextDouble() < glitch * 0.7f) sb.Append(GlitchChars[glitchRnd.Next(GlitchChars.Length)]);
+            else sb.Append(ch);
+            if (ch == '>') tag = false;
+        }
+        return sb.ToString();
+    }
+
+    // 顔の所に、横にずれる帯・赤青のずれ・砂嵐
+    void GlitchFace(bool reseed)
+    {
+        Graphic fig = live2dView != null ? (Graphic)live2dView : (centerImage != null && centerImage.gameObject.activeInHierarchy ? centerImage : null);
+        if (fig == null) { if (faceFx != null) faceFx.gameObject.SetActive(false); return; }
+        Texture tex = null; Rect uv = new Rect(0, 0, 1, 1);
+        if (fig is RawImage ri) { tex = ri.texture; uv = ri.uvRect; }
+        else if (fig is Image im && im.sprite != null)
+        {
+            tex = im.sprite.texture; var tr = im.sprite.textureRect;
+            uv = new Rect(tr.x / tex.width, tr.y / tex.height, tr.width / tex.width, tr.height / tex.height);
+        }
+        if (tex == null) return;
+        if (faceFx == null || faceFx.parent != fig.rectTransform.parent) BuildFaceFx(fig);
+        bool on = glitch > 0.04f;
+        faceFx.gameObject.SetActive(on);
+        if (!on || !reseed) return;
+
+        var src = fig.rectTransform;
+        faceFx.anchorMin = src.anchorMin; faceFx.anchorMax = src.anchorMax; faceFx.pivot = src.pivot;
+        faceFx.anchoredPosition = src.anchoredPosition; faceFx.sizeDelta = src.sizeDelta; faceFx.localScale = src.localScale;
+        Vector2 size = src.rect.size;
+        Rect F = faceRect;
+        Vector2 P(float u, float v) => new Vector2(u * size.x, v * size.y);
+        Rect UV(float u, float v, float w, float h) => new Rect(uv.x + u * uv.width, uv.y + v * uv.height, w * uv.width, h * uv.height);
+
+        int n = 2 + Mathf.RoundToInt(glitch * 7);
+        for (int i = 0; i < faceStrips.Length; i++)
+        {
+            var st = faceStrips[i];
+            st.enabled = i < n;
+            if (!st.enabled) continue;
+            float bh = F.height * Random.Range(0.03f, 0.12f) * (0.5f + glitch);
+            float by = F.y + Random.value * (F.height - bh);
+            float dx = (Random.value - 0.5f) * (10f + 60f * glitch);
+            st.texture = tex;
+            st.uvRect = UV(F.x, by, F.width, bh);
+            st.rectTransform.anchoredPosition = P(F.x, by) + new Vector2(dx, 0);
+            st.rectTransform.sizeDelta = P(F.width, bh);
+        }
+        float off = 4f + 10f * glitch;
+        for (int i = 0; i < 2; i++)   // 赤を左へ、青を右へずらして重ねる
+        {
+            var img = i == 0 ? faceRed : faceCyan;
+            img.texture = tex;
+            img.uvRect = UV(F.x, F.y, F.width, F.height);
+            img.rectTransform.anchoredPosition = P(F.x, F.y) + new Vector2(i == 0 ? -off : off, 0);
+            img.rectTransform.sizeDelta = P(F.width, F.height);
+            img.color = i == 0 ? new Color(1f, 0.15f, 0.15f, 0.35f * glitch) : new Color(0.15f, 0.9f, 1f, 0.35f * glitch);
+        }
+        int ns = Mathf.RoundToInt(6 + glitch * 24);
+        for (int i = 0; i < faceSpecks.Length; i++)
+        {
+            var sp = faceSpecks[i];
+            sp.enabled = i < ns;
+            if (!sp.enabled) continue;
+            float v = Random.value < 0.5f ? 0f : 0.9f;
+            sp.color = new Color(v, v, v, 0.25f + 0.5f * Random.value * glitch);
+            sp.rectTransform.anchoredPosition = P(F.x + Random.value * F.width, F.y + Random.value * F.height);
+            sp.rectTransform.sizeDelta = new Vector2(2f + Random.value * 10f * glitch, 1f + Random.value * 3f);
+        }
+    }
+
+    void BuildFaceFx(Graphic fig)
+    {
+        if (faceFx != null) Destroy(faceFx.gameObject);
+        var go = new GameObject("FaceGlitch", typeof(RectTransform));
+        faceFx = (RectTransform)go.transform;
+        faceFx.SetParent(fig.rectTransform.parent, false);
+        faceFx.SetSiblingIndex(fig.rectTransform.GetSiblingIndex() + 1);   // 絵のすぐ上
+        T Child<T>(string name) where T : Graphic
+        {
+            var c = new GameObject(name, typeof(RectTransform), typeof(T));
+            var rt = (RectTransform)c.transform;
+            rt.SetParent(faceFx, false);
+            rt.anchorMin = rt.anchorMax = Vector2.zero; rt.pivot = Vector2.zero;
+            var g = c.GetComponent<T>(); g.raycastTarget = false;
+            return g;
+        }
+        faceStrips = new RawImage[10];
+        for (int i = 0; i < faceStrips.Length; i++) faceStrips[i] = Child<RawImage>("Strip");
+        faceRed = Child<RawImage>("Red"); faceCyan = Child<RawImage>("Cyan");
+        faceSpecks = new Image[32];
+        for (int i = 0; i < faceSpecks.Length; i++) { faceSpecks[i] = Child<Image>("Speck"); faceSpecks[i].sprite = UIShapes.White; }
     }
 
     // ======================= 危険演出 =======================
