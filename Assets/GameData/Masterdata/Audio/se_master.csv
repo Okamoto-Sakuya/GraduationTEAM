@@ -1,0 +1,14 @@
+,,確認用
+name,volume,使用箇所
+se_ui_click_in_01,1,はい、等のポジティブなボタンを押した時
+se_ui_click_out_01,1,いいえ、等のネガティブなボタンを押した時
+se_ui_mouseover_01,1,ボタンにマウスオーバーした時
+se_ui_click_tostory_01,1,ステージセレクト画面、ストーリーに遷移するボタンを押した時
+se_ui_windowopen_01,1,ウィンドウ開く時
+se_ui_windowclose,1,ウィンドウ閉じる時
+se_main_click_installationon_01,1,造線設置状態になった時(基本線の上でクリック)
+se_main_mouseover_installationhint_01,1,造線設置状態で、造線設置可能な状態になった時
+se_main_click_installationno_01,1,造船設置状態で、造線設置禁止箇所でクリックしたとき
+se_main_damage_01,1,悪性ノードを回収した時
+se_main_gain_01,1,良性ノードを回収した時
+se_main_erosion_01,1,四肢侵食演出時
