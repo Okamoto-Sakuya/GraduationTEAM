@@ -151,6 +151,19 @@ public class ProtoNode : MonoBehaviour
         orderLabel.rectTransform.anchoredPosition = offset;
     }
 
+    /// <summary>true = 種類の札をノードの上に出している（下だと画面の外や UI に隠れるとき）</summary>
+    public bool TagAbove { get; private set; }
+
+    /// <summary>種類の札をノードの上（true）／下（false）に出す</summary>
+    public void SetTagAbove(bool above)
+    {
+        if (TagAbove == above) return;
+        TagAbove = above;
+        Vector2 tp = new Vector2(0, (above ? 1f : -1f) * (size * 0.5f + 14f));
+        tagBg.rectTransform.anchoredPosition = tp;
+        tagLabel.rectTransform.anchoredPosition = tp;
+    }
+
     /// <summary>種類の札が出ているか</summary>
     public bool HasTag => tagBg != null && tagBg.gameObject.activeSelf;
 
