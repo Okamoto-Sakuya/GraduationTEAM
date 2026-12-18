@@ -334,6 +334,11 @@ public class RushModeScreen : MonoBehaviour
     public float petalSize = 1f;                         // 悪性：花びらの大きさの倍率（1 = 標準。2 で 2 倍）
     public float petalSeconds = 1.3f;                    // 悪性：花びらが飛んで消えるまでの秒数
     [Range(0f, 0.95f)] public float petalFadeStart = 0.35f;   // 悪性：花びらが飛び始めてから、この割合を過ぎたら、なめらかに薄くなり始める
+    public bool petalFall = true;                        // 悪性：花びらを消さずに、ひらひら画面の下まで落とす（false = 従来どおり、その場で薄くなって消える）
+    public float petalGravity = 420f;                    // 悪性：落ちる強さ（px/秒?）
+    public float petalFallSpeed = 380f;                  // 悪性：落ちる速さの上限（px/秒。小さいほど、ゆっくりひらひら落ちる）
+    public float petalSway = 160f;                       // 悪性：左右にゆれる強さ（0 = まっすぐ落ちる）
+    public float petalFallMaxSeconds = 8f;               // 悪性：落ちきらなくても、この秒数で片づける
     public float petalSpeed = 260f;                      // 悪性：花びらが飛び出す速さ（px/秒）
     public bool hitGlitch = true;                        // 悪性：回収した瞬間、画面の文字が化け、四肢の近くにノイズが走る
     public float hitGlitchSeconds = 0.35f;               // 上のノイズが続く秒数
@@ -588,7 +593,8 @@ public class RushModeScreen : MonoBehaviour
         public DrawnLine crossedDrawn;  // ルール4：跨いだ造線
         public bool hitCenter;          // ルール2：中央の円の中を通る
         public bool hitGauge;           // ルール6：造線ゲージが足りない
-        public bool Forbidden => crossedLine != null || crossedDrawn != null || hitCenter || hitGauge;
+        public bool hitEdge;            // ルール3：画面の端の設置禁止範囲（赤枠）に入る
+        public bool Forbidden => crossedLine != null || crossedDrawn != null || hitCenter || hitGauge || hitEdge;
     }
 
     // 色
@@ -1785,8 +1791,7 @@ public class RushModeScreen : MonoBehaviour
 
         if (RightDown())
         {
-            if (drawing) CancelDrawing();
-            else TryDeleteDrawn(p);
+            if (drawing) CancelDrawing();   // 引いている途中の取り消しだけ。引き終えた造線は右クリックでは消せない
             return;
         }
 
@@ -1893,6 +1898,8 @@ public class RushModeScreen : MonoBehaviour
         if (best == null)
         {
             if (nearStartLine) { e.onLine = true; e.reason = "同じ基本線には繋げません"; }
+            // 終点が基本線の上でなくても、書けない所（基本線・造線・中央・ゲージ切れ）までは線が伸びない
+            BlockReach(s, mouse, ref e);
             return e;
         }
 
@@ -1902,41 +1909,101 @@ public class RushModeScreen : MonoBehaviour
         e.cost = e.length / pixelsPerMeter * costPerMeter;
         if (e.length < minLineLength) { e.reason = "短すぎます"; return e; }
 
-        // 途中で跨いだ線（端の近くの接触は数えない）
-        const float ignoreEnds = 6f;
-        float firstCross = float.MaxValue;
-        foreach (var l in lines)
-        {
-            if (!l.alive) continue;
-            for (int i = 1; i < l.pts.Count; i++)
-            {
-                if (!SegSeg(s, bestPt, l.pts[i - 1], l.pts[i], out float t, out _)) continue;
-                float a = t * e.length;
-                if (a < ignoreEnds || a > e.length - ignoreEnds || a >= firstCross) continue;
-                firstCross = a; e.crossedLine = l;
-            }
-        }
-        float firstDrawn = float.MaxValue;
-        foreach (var d in drawnLines)
-        {
-            if (!SegSeg(s, bestPt, d.a, d.b, out float t, out _)) continue;
-            float a = t * e.length;
-            if (a < ignoreEnds || a > e.length - ignoreEnds || a >= firstDrawn) continue;
-            firstDrawn = a; e.crossedDrawn = d;
-        }
-        e.hitCenter = CrossesCenter(s, bestPt);
-        e.hitGauge = e.cost > lineGauge + 0.001f;
-
-        if (e.crossedLine != null) { e.reason = "基本線を跨いで書けません"; return e; }
-        if (e.hitCenter) { e.reason = "中央には書けません"; return e; }
-        if (e.crossedDrawn != null) { e.reason = "造線を跨いで書けません"; return e; }
-        if (e.hitGauge) { e.reason = "造線ゲージが足りません"; return e; }
+        // 書けない所には線が伸びない：基本線・造線を跨ぐ手前、中央の円の手前、ゲージが足りなくなる手前で止まる
+        if (BlockReach(s, bestPt, ref e)) return e;
 
         e.valid = true;
         e.endLine = best;
         e.endDist = bestAlong;
         e.reason = "";
         return e;
+    }
+
+    /// <summary>
+    /// 始点 s から target へ線を伸ばすとき、書けない所があれば、その手前で線を止める（e.end をそこまで縮める）。
+    /// 書けない所 = 基本線を跨ぐ / 造線を跨ぐ / 中央の円の中 / 造線ゲージが足りなくなる所。止めたら true
+    /// </summary>
+    bool BlockReach(Vector2 s, Vector2 target, ref DrawEval e)
+    {
+        const float ignoreEnds = 6f, back = 2f;
+        float full = Vector2.Distance(s, target);
+        if (full < 0.01f) return false;
+        float stopAt = full; int kind = 0; BasicLine bl = null; DrawnLine bd = null;
+
+        foreach (var l in lines)
+        {
+            if (!l.alive) continue;
+            for (int i = 1; i < l.pts.Count; i++)
+            {
+                if (!SegSeg(s, target, l.pts[i - 1], l.pts[i], out float t, out _)) continue;
+                float a = t * full;
+                if (a < ignoreEnds || a > full - ignoreEnds || a >= stopAt) continue;
+                stopAt = a; kind = 1; bl = l;
+            }
+        }
+        foreach (var d in drawnLines)
+        {
+            if (!SegSeg(s, target, d.a, d.b, out float t, out _)) continue;
+            float a = t * full;
+            if (a < ignoreEnds || a > full - ignoreEnds || a >= stopAt) continue;
+            stopAt = a; kind = 2; bd = d; bl = null;
+        }
+        if (FirstCenterHit(s, target, out float ca) && ca < stopAt) { stopAt = ca; kind = 3; bl = null; bd = null; }
+        // ルール3：画面の端（赤枠）の中へは伸ばせない。始点は枠の外なので、枠に入る手前で止める
+        {
+            float m = startEdgeMargin, ex = 960f - m, ey = 540f - m;
+            Vector2 d0 = target - s;
+            if (Mathf.Abs(s.x) <= ex && Mathf.Abs(s.y) <= ey)
+            {
+                float tx = d0.x > 0.0001f ? (ex - s.x) / d0.x : d0.x < -0.0001f ? (-ex - s.x) / d0.x : float.MaxValue;
+                float ty = d0.y > 0.0001f ? (ey - s.y) / d0.y : d0.y < -0.0001f ? (-ey - s.y) / d0.y : float.MaxValue;
+                float te = Mathf.Min(tx, ty);
+                if (te < 1f && te * full < stopAt) { stopAt = te * full; kind = 5; bl = null; bd = null; }
+            }
+        }
+        float maxLen = lineGauge / Mathf.Max(0.0001f, costPerMeter) * pixelsPerMeter;   // ゲージで引ける最大の長さ
+        if (full > maxLen + 0.01f && maxLen < stopAt) { stopAt = maxLen; kind = 4; bl = null; bd = null; }
+
+        if (kind == 0) return false;
+        float L = Mathf.Max(0f, stopAt - back);
+        Vector2 dir = (target - s) / full;
+        e.end = s + dir * L;
+        e.length = L;
+        e.cost = L / pixelsPerMeter * costPerMeter;
+        e.valid = false;
+        e.onLine = false;
+        e.crossedLine = kind == 1 ? bl : null;
+        e.crossedDrawn = kind == 2 ? bd : null;
+        e.hitCenter = kind == 3;
+        e.hitGauge = kind == 4;
+        e.hitEdge = kind == 5;
+        e.reason = kind == 5 ? "設置禁止範囲です" : kind == 1 ? "基本線を跨いで書けません" : kind == 2 ? "造線を跨いで書けません" : kind == 3 ? "中央には書けません" : "造線ゲージが足りません";
+        return true;
+    }
+
+    /// <summary>ルール2：始点 a から b へ進んで、中央の設置禁止範囲に最初に入る位置（a からの距離）</summary>
+    bool FirstCenterHit(Vector2 a, Vector2 b, out float along)
+    {
+        along = 0f;
+        if (!forbidCenter) return false;
+        float r = circleRadius * centerForbiddenRate;
+        if (DistPointSeg(circleCenter, a, b) >= r) return false;
+        bool topOpen = !lines.Exists(l => l.alive && l.name == "TopArc");
+        bool bottomOpen = !lines.Exists(l => l.alive && l.name == "BottomArc");
+        float armY = circleCenter.y + circleRadius * Mathf.Sin(armAngle * Mathf.Deg2Rad);
+        float legY = circleCenter.y + circleRadius * Mathf.Sin(legAngle * Mathf.Deg2Rad);
+        float len = Vector2.Distance(a, b);
+        int steps = Mathf.Max(2, Mathf.CeilToInt(len / 4f));
+        for (int i = 1; i < steps; i++)
+        {
+            Vector2 p = Vector2.Lerp(a, b, (float)i / steps);
+            if ((p - circleCenter).sqrMagnitude >= r * r) continue;
+            if (topOpen && p.y > armY) continue;
+            if (bottomOpen && p.y < legY) continue;
+            along = len * i / steps;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -2035,6 +2102,7 @@ public class RushModeScreen : MonoBehaviour
     {
         // 確定できる = 白 / 置けない = 灰色（禁止ルールに触れた所は UpdateViolationVisuals で赤く点滅）
         Color c = e.valid ? Color.white : unplaceableColor;
+        if (e.hitEdge) edgeFrameTime = edgeFrameSeconds;   // 画面の端に入ろうとしている間は、赤枠を出し続ける
         DrawDashed(drawStart, e.end, c);
         startMarker.color = c;
 
@@ -3211,7 +3279,7 @@ public class RushModeScreen : MonoBehaviour
             $"STAGE {stageNumber}  {levelText}{phase}\n" +
             $"SAN {san:0}/{maxSan:0}" + (vanishMode == VanishMode.Count ? $"   硬さ {SelectedHardness}" : "") + "\n" +
             (CurrentPhase == Phase.Route
-                ? (ClickMode ? "基本線をクリック → 別の基本線をクリックで造線" : "基本線からドラッグ → 別の基本線で離して造線") + " / 右クリックで削除"
+                ? (ClickMode ? "基本線をクリック → 別の基本線をクリックで造線" : "基本線からドラッグ → 別の基本線で離して造線") + " / 右クリックで取り消し"
                 : "");
     }
 
@@ -3730,9 +3798,10 @@ public class RushModeScreen : MonoBehaviour
         // 花びら：両端がとがった細長い葉っぱ。大きさはバラバラで、飛び出す向きに向きながら、くるくる回って散る
         float size = Mathf.Max(0.1f, petalSize);
         int n = Mathf.Max(0, petalCount);
-        var petals = new Image[n]; var vel = new Vector2[n]; var spin = new float[n]; var alpha0 = new float[n];
+        var petals = new Image[n]; var vel = new Vector2[n]; var spin = new float[n]; var alpha0 = new float[n]; var phase = new float[n];
         for (int i = 0; i < n; i++)
         {
+            phase[i] = Random.Range(0f, 6.28f);
             float shade = Random.Range(1f - petalColorJitter, 1f + petalColorJitter * 0.4f);
             alpha0[i] = Random.Range(0.8f, 1f);
             var pc = new Color(Mathf.Clamp01(petalColor.r * shade), Mathf.Clamp01(petalColor.g * shade), Mathf.Clamp01(petalColor.b * shade), alpha0[i]);
@@ -3747,7 +3816,9 @@ public class RushModeScreen : MonoBehaviour
 
         Color hot = Color.Lerp(badHitColor, new Color(1f, 0.3f, 0.35f), 0.5f);   // 輪の出始め：やや明るい赤 → 暗い赤へ
         float tg = Mathf.Max(0.05f, badGlowSeconds), tr = Mathf.Max(0.05f, badRingSeconds), tText = Mathf.Max(0.05f, damageTextSeconds), tPetal = Mathf.Max(0.05f, petalSeconds);
-        float total = Mathf.Max(tg, Mathf.Max(rc > 0 ? tr + ringDelay * (rc - 1) : 0f, Mathf.Max(label != null ? tText : 0f, n > 0 ? tPetal : 0f)));
+        float petalTime = petalFall ? Mathf.Max(0.5f, petalFallMaxSeconds) : tPetal;
+        float total = Mathf.Max(tg, Mathf.Max(rc > 0 ? tr + ringDelay * (rc - 1) : 0f, Mathf.Max(label != null ? tText : 0f, n > 0 ? petalTime : 0f)));
+        int alive = n;
         float fadeStart = Mathf.Clamp(petalFadeStart, 0f, 0.95f);
         float nextNoise = 0f;
         for (float t = 0f; t < total; t += Time.unscaledDeltaTime)
@@ -3787,13 +3858,30 @@ public class RushModeScreen : MonoBehaviour
             for (int i = 0; i < n; i++)
             {
                 if (petals[i] == null) continue;
+                var rt = petals[i].rectTransform;
+                if (petalFall)
+                {
+                    // 消えずに落ちる：最初の勢いは空気で弱まり、ゆれながら下へ。画面の下に出たら片づける
+                    vel[i].x *= Mathf.Exp(-1.5f * dt);
+                    vel[i].x += Mathf.Sin(t * 6f + phase[i]) * petalSway * dt * 6f;
+                    vel[i].y = Mathf.Max(vel[i].y * Mathf.Exp(-1.2f * dt) - petalGravity * dt, -Mathf.Max(10f, petalFallSpeed));
+                    rt.anchoredPosition += vel[i] * dt;
+                    rt.Rotate(0f, 0f, (spin[i] * 0.5f + Mathf.Sin(t * 5f + phase[i]) * 120f) * dt);
+                    var pc2 = petals[i].color; pc2.a = alpha0[i]; petals[i].color = pc2;   // 薄くしない
+                    if (rt.anchoredPosition.y < -640f || t > petalTime - 0.4f)
+                    {
+                        if (t > petalTime - 0.4f) { pc2.a = alpha0[i] * Mathf.Clamp01((petalTime - t) / 0.4f); petals[i].color = pc2; }   // 時間切れの片づけだけ、最後に消す
+                        if (rt.anchoredPosition.y < -640f) { Destroy(petals[i].gameObject); petals[i] = null; alive--; }
+                    }
+                    continue;
+                }
                 vel[i] *= Mathf.Exp(-2.2f * dt);
                 vel[i].y -= 60f * dt;
-                var rt = petals[i].rectTransform;
                 rt.anchoredPosition += vel[i] * dt;
                 rt.Rotate(0f, 0f, spin[i] * dt);
                 var pc = petals[i].color; pc.a = alpha0[i] * f; petals[i].color = pc;
             }
+            if (petalFall && alive <= 0 && n > 0 && t > Mathf.Max(tg, Mathf.Max(rc > 0 ? tr + ringDelay * (rc - 1) : 0f, label != null ? tText : 0f))) break;   // 全部落ちて、ほかの演出も終わった
             yield return null;
         }
         if (halo != null) Destroy(halo.gameObject);
