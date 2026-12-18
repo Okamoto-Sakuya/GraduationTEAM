@@ -106,6 +106,18 @@ public class LogicModeScreen : MonoBehaviour
     [Range(0f, 1f)] public float collectBadBrightness = 0.45f;    // 失敗：背景の明るさ（小さいほど黒く）
     public float collectFlashDecay = 4.5f;                // 消える速さ（大きいほど早い）
 
+    [Header("基本線の上を這う赤黒い点（ノードが進む向きにゆっくり流れる。Web 試遊版と同じ）")]
+    public bool showFlowDots = true;
+    public Color flowDotColor = new Color(150f / 255f, 0f, 12f / 255f, 0.55f);
+    public float flowDotSpacing = 170f;                  // 点の間隔（px）
+    public float flowDotSpeed = 55f;                     // 流れる速さ（px/秒）
+    public float flowDotSize = 26f;                      // 点（ぼかした丸）の大きさ（px）
+    public bool flowDotsOnArcs = true;                   // true = 中央の円の線（時計回り）にも出す
+
+    [Header("ノード到着の演出（円・花びら。Web 試遊版と同じ。CollectFx.cs）")]
+    public bool useCollectFx = true;                      // true = 良性：広がる円＋立ちのぼる光 ／ 悪性：途切れていく円＋彼岸花の花びら ／ 欠損：花びらが大きく舞う
+    public CollectFx.Settings collectFxSettings = new CollectFx.Settings();
+
     [Header("SAN の演出（文字化け・顔のノイズ）")]
     public bool useSanGlitch = true;
     [Tooltip("女の子の絵の中の顔の位置（0〜1、左下が原点）")]
@@ -405,6 +417,11 @@ public class LogicModeScreen : MonoBehaviour
     public float edgeFrameSeconds = 0.8f;                // ルール3：赤枠を出しておく秒数
     public float crossMarkSize = 40f;                    // 置けないときにカーソルに出す ✕ の大きさ（px）
 
+    [Header("早送り（実行フェーズ中にマウスを長押し。表示は出さない）")]
+    public bool holdFastForward = true;
+    public float fastForwardHoldSeconds = 0.5f;          // この秒数押し続けたら早送り
+    public float fastForwardRate = 1.5f;                 // 早送りの倍率（ノードの移動・ゲージ・出現の間隔がすべてこの倍）
+
     [Header("ノード移動・出現")]
     public float nodeSpeed = 160f;                       // ノードの移動速度（px/秒）
     public float spawnInterval = 1.5f;                   // ノードの出現間隔（秒）。同じ順番のノードは同時に出る
@@ -452,6 +469,7 @@ public class LogicModeScreen : MonoBehaviour
         public readonly List<Vector2> pts = new List<Vector2>();
         public readonly List<float> cum = new List<float>();
         public readonly List<Graphic> visuals = new List<Graphic>();
+        public readonly List<Image> dots = new List<Image>();     // 線の上を這う赤黒い点
         public float length;
 
         public void Bake()
@@ -562,7 +580,9 @@ public class LogicModeScreen : MonoBehaviour
         public DrawnLine crossedDrawn;  // ルール4：跨いだ造線
         public bool hitCenter;          // ルール2：中央の円の中を通る
         public bool hitGauge;           // ルール6：造線ゲージが足りない
-        public bool Forbidden => crossedLine != null || crossedDrawn != null || hitCenter || hitGauge;
+        public DrawnLine endNearDrawn;  // ルール5：終点が造線の端の設置禁止範囲に入っている（始点と同じく置けない）
+        public bool endOnEdge;          // ルール3：終点が画面の端（赤枠）に入っている
+        public bool Forbidden => crossedLine != null || crossedDrawn != null || hitCenter || hitGauge || endNearDrawn != null || endOnEdge;
     }
 
     // 色
@@ -585,6 +605,7 @@ public class LogicModeScreen : MonoBehaviour
     Camera live2dCamera;                 // Live2D を写す専用カメラ
     RenderTexture live2dTexture;   // Screen Space - Camera のときのカメラ（Overlay なら null）
     RectTransform root, lineLayer, drawnLayer, limbLayer, nodeLayer, uiLayer;
+    CollectFx collectFx;                  // ノード到着の演出（円・花びら）
     Image centerImage;
     Text scoreText, timerText, hintText;
     readonly Text[] infoTexts = new Text[3];   // 右下の説明欄（見出し＋2行）
@@ -640,6 +661,8 @@ public class LogicModeScreen : MonoBehaviour
     readonly int[] badCollected = new int[4];    // 取得した悪性ノードの数（Lv1〜4）
     int problemIndex;
     bool executeRequested;
+    float holdTime;                                    // 長押しの秒数（早送り）
+    float FastForwardMul => holdFastForward && CurrentPhase == Phase.Execute && holdTime >= fastForwardHoldSeconds ? Mathf.Max(1f, fastForwardRate) : 1f;
 
     // 部位欠損の拡大演出
     bool zooming;                                         // true = 拡大演出中（ゲームの進行を止める）
@@ -734,8 +757,12 @@ public class LogicModeScreen : MonoBehaviour
         if (HelpWindow.IsOpen || InfoWindow.IsOpen)
         {
             if (drawing) CancelDrawing();
+            holdTime = 0f;
             return;
         }
+
+        // 早送り：実行フェーズ中にマウスを押し続けた秒数（離したら等速に戻る）
+        holdTime = CurrentPhase == Phase.Execute && LeftHeld() ? holdTime + Time.unscaledDeltaTime : 0f;
 
         // デバッグ：O キーで即クリア（クリア記録の確認用）
         if (debugKeys && DebugClearPressed() &&
@@ -766,6 +793,7 @@ public class LogicModeScreen : MonoBehaviour
 
         UpdateDrawnVisuals();
         UpdateDyingVisuals();
+        UpdateFlowDots();
         UpdateViolationVisuals();
         UpdateStatus();
         UpdateDanger(Time.unscaledDeltaTime);   // ゲームオーバー中（timeScale=0）も動かす
@@ -817,6 +845,7 @@ public class LogicModeScreen : MonoBehaviour
 
         BuildScreen(PreviewCanvasName);
         UpdateStatus();
+        UpdateFlowDots();   // 非再生中も点の位置を見られるように
         dangerLevel = previewDanger;   // Inspector のスライダーで見た目を確認
         ApplyDanger();
 
@@ -1048,8 +1077,13 @@ public class LogicModeScreen : MonoBehaviour
 
         lineLayer = UIShapes.CreateRect(root, "Lines", Vector2.zero, new Vector2(1920, 1080));
         drawnLayer = UIShapes.CreateRect(root, "DrawnLines", Vector2.zero, new Vector2(1920, 1080));
-        limbLayer = UIShapes.CreateRect(root, "Limbs", Vector2.zero, new Vector2(1920, 1080));
         nodeLayer = UIShapes.CreateRect(root, "Nodes", Vector2.zero, new Vector2(1920, 1080));
+        // 回収点はノードより上（到着したノードは回収点の下にもぐる）
+        limbLayer = UIShapes.CreateRect(root, "Limbs", Vector2.zero, new Vector2(1920, 1080));
+        // ノード到着の演出（ノードの上・UI の下）。拡大演出のときも一緒に拡大される
+        var fxLayer = UIShapes.CreateRect(root, "CollectFx", Vector2.zero, new Vector2(1920, 1080));
+        collectFx = Application.isPlaying ? fxLayer.gameObject.AddComponent<CollectFx>() : null;
+        if (collectFx != null) collectFx.settings = collectFxSettings;
         uiLayer = UIShapes.CreateRect(root, "UI", Vector2.zero, new Vector2(1920, 1080));
 
         BuildLimbs();
@@ -1456,6 +1490,13 @@ public class LogicModeScreen : MonoBehaviour
             if (!arc && basicLineSprite != null) img.sprite = basicLineSprite;
             l.visuals.Add(img);
         }
+        // 線の上を這う赤黒い点（ノードが進む向きに流れる。位置は UpdateFlowDots）
+        if (showFlowDots && (!arc || flowDotsOnArcs))
+        {
+            int n = Mathf.CeilToInt(l.length / Mathf.Max(20f, flowDotSpacing)) + 1;
+            for (int i = 0; i < n; i++)
+                l.dots.Add(UIShapes.CreateImage(lineLayer, name + "Dot", pts[0], Vector2.one * flowDotSize, UIShapes.SoftCircle, Color.clear));
+        }
         lines.Add(l);
         return l;
     }
@@ -1701,6 +1742,14 @@ public class LogicModeScreen : MonoBehaviour
         return false;
     }
 
+    /// <summary>ノード（中心 p）の下に出す種類の札が、画面の中に収まり UI にも隠れないか</summary>
+    bool TagBelowVisible(Vector2 p)
+    {
+        float ty = p.y - (nodeSize * 0.5f + 14f);
+        if (ty - 14f < -540f) return false;                    // 画面の下からはみ出す
+        return !HiddenByUI(new Vector2(p.x, ty), 16f);         // 右下の説明欄・左下のアイコン枠などに隠れる
+    }
+
     // ======================= ゲーム進行 =======================
 
     IEnumerator GameLoop()
@@ -1726,6 +1775,7 @@ public class LogicModeScreen : MonoBehaviour
                 n.SetOrder(problem[i].order > 0 ? problem[i].order : i + 1);
                 float pd = nodeSize * 0.8f + k * Mathf.Max(64f, nodeSize * 1.25f);
                 n.Rect.anchoredPosition = line.Sample(pd);
+                n.SetTagAbove(!TagBelowVisible(n.Rect.anchoredPosition));   // 下の札が画面の外・UI に隠れるなら上に
                 PlaceOrderBadge(n, line, pd);
                 previews.Add(n);
                 if (shownTypes.Add(problem[i].type)) yield return ShowInfo("first_node", problem[i].type);   // 初めて出た種類の説明
@@ -1755,13 +1805,14 @@ public class LogicModeScreen : MonoBehaviour
             {
                 if (CurrentPhase == Phase.GameOver) yield break;
                 if (zooming) { yield return null; continue; }   // 部位欠損の拡大中は止める（出現・移動・ゲージ）
-                t += Time.deltaTime;
+                float dtx = Time.deltaTime * FastForwardMul;   // 長押し中は早送り
+                t += dtx;
                 while (spawned < problem.Count && t >= problem[spawned].time)
                 {
                     SpawnMoving(problem[spawned]);
                     spawned++;
                 }
-                UpdateMoving(Time.deltaTime);
+                UpdateMoving(dtx);
                 yield return null;
             }
             if (CurrentPhase == Phase.GameOver) yield break;
@@ -1832,7 +1883,7 @@ public class LogicModeScreen : MonoBehaviour
                 if (hidden) continue;
                 float score = ri * 1.0f
                             + Mathf.Abs(Vector2.Dot(c, dir)) * 0.8f
-                            + (c.y < -0.1f && n.HasTag ? 0.5f : 0f)   // 下には種類の札がある
+                            + (n.HasTag && (n.TagAbove ? c.y > 0.1f : c.y < -0.1f) ? 0.5f : 0f)   // 種類の札がある側は避ける
                             + (ri == 0 && ai == 0 ? 0f : 0.3f);       // 見えるなら右上（いつもの位置）を優先
                 if (score < bestScore) { bestScore = score; best = off; }
             }
@@ -2037,6 +2088,10 @@ public class LogicModeScreen : MonoBehaviour
         e.cost = e.length / pixelsPerMeter * costPerMeter;
         if (e.length < minLineLength) { e.reason = "短すぎます"; return e; }
 
+        // 終点も始点と同じく、造線の端の禁止範囲（ルール5）・画面の端の赤枠（ルール3）には置けない
+        e.endNearDrawn = DrawnEndNear(bestPt);
+        e.endOnEdge = OnStartEdge(bestPt);
+
         // 途中で跨いだ線（端の近くの接触は数えない）
         const float ignoreEnds = 6f;
         float firstCross = float.MaxValue;
@@ -2066,6 +2121,7 @@ public class LogicModeScreen : MonoBehaviour
         if (e.hitCenter) { e.reason = "中央には書けません"; return e; }
         if (e.crossedDrawn != null) { e.reason = "造線を跨いで書けません"; return e; }
         if (e.hitGauge) { e.reason = "造線ゲージが足りません"; return e; }
+        if (e.endNearDrawn != null || e.endOnEdge) { e.reason = "設置禁止範囲です"; return e; }
 
         e.valid = true;
         e.endLine = best;
@@ -2152,12 +2208,14 @@ public class LogicModeScreen : MonoBehaviour
         e.crossedDrawn = hitDrawn;
         e.hitCenter = hitKind == 1 && CrossesCenter(s, e.end);
         e.hitGauge = e.cost > lineGauge + 0.001f;
+        if (hitKind == 1) { e.endNearDrawn = DrawnEndNear(e.end); e.endOnEdge = OnStartEdge(e.end); }
 
         if (hitKind == 2) { e.reason = "造線を跨いで書けません"; return e; }
         if (hitLine == drawStartLine) { e.reason = "同じ基本線には繋げません"; return e; }
         if (bestAlong < minLineLength) { e.reason = "短すぎます"; return e; }
         if (e.hitCenter) { e.reason = "中央には書けません"; return e; }
         if (e.hitGauge) { e.reason = "造線ゲージが足りません"; return e; }
+        if (e.endNearDrawn != null || e.endOnEdge) { e.reason = "設置禁止範囲です"; return e; }
 
         e.valid = true;
         e.endLine = hitLine;
@@ -2165,6 +2223,17 @@ public class LogicModeScreen : MonoBehaviour
         e.reason = "";
         return e;
     }
+
+    /// <summary>点 p が既存の造線の端の設置禁止範囲（forbiddenRadius）に入っていれば、その造線</summary>
+    DrawnLine DrawnEndNear(Vector2 p)
+    {
+        foreach (var d in drawnLines)
+            if (Vector2.Distance(p, d.a) < forbiddenRadius || Vector2.Distance(p, d.b) < forbiddenRadius) return d;
+        return null;
+    }
+
+    /// <summary>点 p が画面の端の赤枠（startEdgeMargin）に入っているか</summary>
+    bool OnStartEdge(Vector2 p) => Mathf.Abs(p.x) > 960f - startEdgeMargin || Mathf.Abs(p.y) > 540f - startEdgeMargin;
 
     void ShowPreview(DrawEval e)
     {
@@ -2387,7 +2456,8 @@ public class LogicModeScreen : MonoBehaviour
         if (gaugeBorder != null)
             gaugeBorder.color = show && lastEval.hitGauge ? Color.Lerp(gaugeBorderColor, violationColor, k) : gaugeBorderColor;
 
-        // ルール3：画面の端の赤枠（出た直後が一番濃く、だんだん消える）
+        // ルール3：画面の端の赤枠（出た直後が一番濃く、だんだん消える）。終点が赤枠に入っている間は出し続ける
+        if (show && lastEval.endOnEdge) edgeFrameTime = edgeFrameSeconds;
         if (edgeFrameTime > 0f) edgeFrameTime -= Time.unscaledDeltaTime;
         float ea = edgeFrameTime > 0f ? Mathf.Clamp01(edgeFrameTime / Mathf.Max(0.01f, edgeFrameSeconds)) * Mathf.Lerp(0.6f, 0.9f, k) : 0f;
         foreach (var img in edgeFrame) { var ec = violationColor; ec.a = ea; img.color = ec; }
@@ -2412,7 +2482,8 @@ public class LogicModeScreen : MonoBehaviour
         if (flashForbiddenTime > 0f) flashForbiddenTime -= Time.unscaledDeltaTime;
         foreach (var d in drawnLines)
         {
-            bool flash = flashForbiddenTime > 0f && flashForbidden.Contains(d);
+            bool flash = (flashForbiddenTime > 0f && flashForbidden.Contains(d))
+                      || (show && lastEval.endNearDrawn == d);   // 終点が禁止範囲に入っている間も点滅
             for (int i = 0; i < d.forbiddenImages.Count; i++)
             {
                 var baseCol = d.forbiddenColors[i];
@@ -2699,6 +2770,7 @@ public class LogicModeScreen : MonoBehaviour
             }
         }
 
+        foreach (var mv in moving) mv.node.SetTagAbove(!TagBelowVisible(mv.node.Rect.anchoredPosition));   // 札が隠れるなら上に
         CheckCrossings();   // type9 交差：移動後の位置で重なりを判定
         UpdateDyingLines(); // ノードが渡りきった線を消す
     }
@@ -2795,6 +2867,7 @@ public class LogicModeScreen : MonoBehaviour
         if (sanLoss > 0f) san = Mathf.Max(0f, san - sanLoss);
         (bad ? badCollected : goodCollected)[lv - 1]++;
         CollectFlash(bad, limb);              // 背景の点滅（成功＝青白い／失敗＝赤い）
+        if (useCollectFx && collectFx != null) collectFx.Collect(limb.pos, bad, lv);   // 円・花びら
         if (sanLoss > 0f) GlitchKick();       // SAN が減った → 文字化け・顔のノイズ
 
         if (m.record != null)
@@ -2831,6 +2904,7 @@ public class LogicModeScreen : MonoBehaviour
         if (zoom) StartLostZoom(limb);                       // 回収点は拡大が終わってから消す
         else limb.root.gameObject.SetActive(false);
         PlayLimbBloom(limb);   // 手足を消して彼岸花を咲かせる
+        if (useCollectFx && collectFx != null) collectFx.LimbLost(limb.pos);   // 花びらが大きく舞い散る＋途切れていく赤い円
         dangerFlash = Mathf.Min(1f, Mathf.Max(dangerFlash, damageFlash * 2f));   // 欠損は強めに脈打つ
         DarkHit(darkLostHit);   // 欠損した瞬間に強く一打ち
         beatTimer = 0.25f;      // すぐ鼓動が始まる
@@ -3072,6 +3146,32 @@ public class LogicModeScreen : MonoBehaviour
 
     /// <summary>ノードの出現元・造線の端に使える線か（消える予定の線は使えない）</summary>
     static bool Usable(BasicLine l) => l != null && l.alive && !l.dying;
+
+    /// <summary>基本線の上の赤黒い点を、ノードが進む向きにゆっくり流す（消えた線では隠す・消える予定の線では一緒に点滅）</summary>
+    void UpdateFlowDots()
+    {
+        float sp = Mathf.Max(20f, flowDotSpacing);
+        float off = Mathf.Repeat((Application.isPlaying ? Time.time : 0f) * flowDotSpeed, sp);
+        float blink = BlinkAlpha();
+        foreach (var l in lines)
+        {
+            if (l.dots.Count == 0) continue;
+            bool show = showFlowDots && l.alive;
+            float la = l.dying ? blink : 1f;
+            for (int i = 0; i < l.dots.Count; i++)
+            {
+                var img = l.dots[i];
+                if (img == null) continue;
+                float d = off + i * sp;
+                bool on = show && d <= l.length;
+                img.enabled = on;
+                if (!on) continue;
+                img.rectTransform.anchoredPosition = l.Sample(d);
+                var c = flowDotColor; c.a *= la;
+                img.color = c;
+            }
+        }
+    }
 
     /// <summary>消える予定の線を点滅させる</summary>
     void UpdateDyingVisuals()
@@ -3736,6 +3836,7 @@ public class LogicModeScreen : MonoBehaviour
     static Vector2 MouseScreen() => Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
     static bool LeftDown()  => Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
     static bool LeftUp()    => Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame;
+    static bool LeftHeld()  => Mouse.current != null && Mouse.current.leftButton.isPressed;
     static bool RightDown() => Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
     static bool DebugGameOverPressed() => Keyboard.current != null && Keyboard.current.pKey.wasPressedThisFrame;
     static bool DebugClearPressed() => Keyboard.current != null && Keyboard.current.oKey.wasPressedThisFrame;
@@ -3743,6 +3844,7 @@ public class LogicModeScreen : MonoBehaviour
     static Vector2 MouseScreen() => Input.mousePosition;
     static bool LeftDown() => Input.GetMouseButtonDown(0);
     static bool LeftUp() => Input.GetMouseButtonUp(0);
+    static bool LeftHeld() => Input.GetMouseButton(0);
     static bool RightDown() => Input.GetMouseButtonDown(1);
     static bool DebugGameOverPressed() => Input.GetKeyDown(KeyCode.P);
     static bool DebugClearPressed() => Input.GetKeyDown(KeyCode.O);
