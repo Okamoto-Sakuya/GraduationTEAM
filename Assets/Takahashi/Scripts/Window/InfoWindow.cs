@@ -44,7 +44,9 @@ public class InfoWindow : MonoBehaviour
     [Header("CSV（Resources → TextAsset の順に探す）")]
     public string csvResourcePath = "MasterData/Main/Common/infowindow_master";   // Resources 以下（拡張子なし）
     public TextAsset csv;                                                         // Resources に無いときに使う
-    public bool useDebugCsv = false;                                              // true = {名前}_debug があればそちら
+    public bool useDebugCsv = false;
+    [Tooltip("ウィンドウに出す画像（Resources の外に置くときはここにドラッグ）。CSV の image 列のファイル名で探す")]
+    public Sprite[] images;                                              // true = {名前}_debug があればそちら
 
     [Header("見た目（空欄なら仮の図形）")]
     public Font font;                                     // 日本語が化けるときは日本語フォントを入れる
@@ -322,17 +324,49 @@ public class InfoWindow : MonoBehaviour
         if (pauseGame) Time.timeScale = savedTimeScale;
     }
 
+    /// <summary>
+    /// CSV の image 列の画像を読む。書き方の揺れを吸収する：
+    ///   InfoImages/tutorial_overview ／ InfoImages/tutorial_overview.jpg ／ Assets/Resources/InfoImages/tutorial_overview.jpg ／ \ 区切り
+    /// 画像の Texture Type は Sprite (2D and UI) でも Default でもよい（Sprite Mode が Multiple なら 1 枚目）
+    /// </summary>
+    Sprite LoadImage(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        string p = path.Trim().Trim('"').Replace('\\', '/');
+
+        // ① Inspector の images（ファイル名が同じもの。フォルダは見ない）
+        string file = p.Substring(p.LastIndexOf('/') + 1);
+        int fdot = file.LastIndexOf('.');
+        if (fdot > 0) file = file.Substring(0, fdot);
+        if (images != null)
+            foreach (var im in images)
+                if (im != null && (string.Equals(im.name, file, System.StringComparison.OrdinalIgnoreCase) ||
+                                   (im.texture != null && string.Equals(im.texture.name, file, System.StringComparison.OrdinalIgnoreCase))))
+                    return im;
+
+        // ② Resources
+        int ri = p.IndexOf("Resources/", System.StringComparison.OrdinalIgnoreCase);
+        if (ri >= 0) p = p.Substring(ri + "Resources/".Length);                 // Assets/Resources/ などを外す
+        int dot = p.LastIndexOf('.');
+        if (dot > p.LastIndexOf('/')) p = p.Substring(0, dot);                   // 拡張子を外す
+
+        var sp = Resources.Load<Sprite>(p);
+        if (sp != null) return sp;
+        var all = Resources.LoadAll<Sprite>(p);                                  // Sprite Mode = Multiple
+        if (all != null && all.Length > 0) return all[0];
+        var tex = Resources.Load<Texture2D>(p);                                  // Texture Type = Default
+        if (tex != null) return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+
+        Debug.LogWarning($"[InfoWindow] 画像が見つかりません：「{path}」→ Resources/{p}\n" +
+                         $"InfoWindow の Images に「{file}」を入れるか、Resources フォルダの中（…/Resources/{p}.jpg など）に置いてください");
+        return null;
+    }
+
     void ShowPage()
     {
         var p = pages[pageIndex];
         titleText.text = p.title;
-        Sprite sp = string.IsNullOrEmpty(p.image) ? null : Resources.Load<Sprite>(p.image);
-        if (sp == null && !string.IsNullOrEmpty(p.image))
-        {
-            var tex = Resources.Load<Texture2D>(p.image);
-            if (tex != null) sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
-            else Debug.LogWarning($"[InfoWindow] 画像が見つかりません：Resources/{p.image}");
-        }
+        Sprite sp = LoadImage(p.image);
         picture.gameObject.SetActive(sp != null);
         picture.sprite = sp;
         // 画像があれば 左に画像・右にテキスト ／ 無ければテキストを広く
