@@ -3111,7 +3111,7 @@ public class LogicModeScreen : MonoBehaviour
         // キャラセレクトシーンに反映（例：Daughter の Stage2 クリア）
         if (markClearedOnClear)
         {
-            FogStageController.MarkCleared(clearCharacter, stageNumber);
+            StageController.MarkCleared(clearCharacter, stageNumber);
             Debug.Log($"[クリア記録] {clearCharacter} の Stage{stageNumber} をクリア済みにしました");
         }
 
