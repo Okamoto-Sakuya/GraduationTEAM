@@ -9,6 +9,8 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
+using UnityEngine.Playables;
+using UnityEngine.Animations;
 #if NEW_INPUT_ONLY
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
@@ -157,8 +159,8 @@ public class RushModeScreen : MonoBehaviour
     public Font uiFont;                                  // UI の文字に使うフォント。日本語が化ける場合はここに日本語フォントを設定
 
     [Header("ラッシュ（出現・レベル）")]
-    public float rushSeconds = 60f;                      // 全体の制限時間（秒）
-    public bool clearWhenNodesExhausted = true;          // true = CSV のノードを最後のレベルまで全部出し終えたら、新しいノードは出さず、流れているノードが回収されたらクリア（false = 従来どおり、袋を詰め直して時間切れまで出し続ける）
+    public float rushSeconds = 140f;                     // 制限時間（秒）。左上の「残り」がこの値から減っていき、0 になると新しいノードは出さず、流れているノードが回収されたらクリア。ステージ 1 の全ノードを出し切るのに約 130 秒かかる
+    public bool clearWhenNodesExhausted = true;          // true = CSV のノードを最後のレベルまで全部出し終えたら、新しいノードは出さず、流れているノードが回収されたらクリア。（時間切れ＝Rush Seconds が先に 0 になったときも、同じようにクリア）（false = 従来どおり、袋を詰め直して時間切れまで出し続ける）
     public float firstSpawnDelay = 1f;                   // 最初のノードが出るまでの秒数
     [Range(0f, 0.5f)] public float spawnJitter = 0.15f;  // 出現間隔のばらつき（±割合）
     public bool logGroupChange = true;                   // true = レベル（ノードグループ）が切り替わったとき・ノードが出るたびに Console へログを出す
@@ -405,6 +407,15 @@ public class RushModeScreen : MonoBehaviour
     public bool live2dInFront = true;                    // true = Live2D を、人体図（とその子の切り抜き・彼岸花）より前に出す。顔のノイズ・線・ノードは、Live2D より前のまま
     public float live2dWaitSeconds = 3f;                 // 再生してから、Live2D が写るのを待つ秒数。この間に写らなければ、元の女の子の絵のままにする（ビルドで Live2D の形が組み上がるのが遅いときのため）
     public float live2dTextureScale = 1.5f;              // 画質（表示サイズに対する倍率。上げるほどきれい・重い）
+    [Header("Live2D のダメージアニメーション（ダメージを受けたら、この Animation Clip を重ねて再生する）")]
+    public AnimationClip live2dDamageClip;               // ダメージを受けたときに再生する Animation Clip（共通。下の部位ごとのクリップが空欄の部位は、これを使う。全部空欄なら何も起きない）。Live2D の Animator が動かしているものと同じ Cubism のパラメータを動かすクリップ
+    public AnimationClip live2dDamageClipLeftArm;        // 左腕がダメージを受けたときのクリップ（空欄なら共通のクリップ）
+    public AnimationClip live2dDamageClipRightArm;       // 右腕がダメージを受けたときのクリップ
+    public AnimationClip live2dDamageClipLeftLeg;        // 左足がダメージを受けたときのクリップ
+    public AnimationClip live2dDamageClipRightLeg;       // 右足がダメージを受けたときのクリップ
+    public float live2dDamageSpeed = 1f;                 // 再生速度（1 = そのまま。2 で 2 倍速）
+    public float live2dDamageFadeIn = 0.05f;             // 通常の動きからクリップの動きへ切り替える秒数（短いほど、すぐ反応する）
+    public float live2dDamageFadeOut = 0.2f;             // クリップの最後で、通常の動きへ戻る秒数
 
 
     public float gaugeDrainSeconds = 0.6f;               // 造線を確定してゲージが減るとき・線を消してゲージが戻るとき、ぐいーんと動ききるまでの秒数（0 = 即座に変わる）
@@ -774,6 +785,8 @@ public class RushModeScreen : MonoBehaviour
             if (drawing) CancelDrawing();
             return;
         }
+
+        UpdateLive2DDamage();
 
         // 回収点の渦を回す
         foreach (var l in limbs)
@@ -1308,6 +1321,36 @@ public class RushModeScreen : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// URP のとき：Live2D を写す専用カメラに、Cubism 用のレンダラー（CubismURPRenderer など、名前に Cubism を含むもの）を選ばせる。
+    /// Cubism の URP 版は、このレンダラーでしか Live2D を描かない。URP の型は名前で探すので、URP が無くてもコンパイルは通る
+    /// </summary>
+    void SelectCubismRenderer(Camera cam)
+    {
+        try
+        {
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            if (rp == null) return;   // URP ではない
+            var list = rp.GetType().GetField("m_RendererDataList", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(rp) as System.Array;
+            if (list == null) { Debug.Log("[Live2D] URP のレンダラー一覧が読めませんでした"); return; }
+            var names = new List<string>();
+            int idx = -1;
+            for (int i = 0; i < list.Length; i++)
+            {
+                var o = list.GetValue(i) as Object;
+                string n = o != null ? o.name : "(空)";
+                names.Add(i + ":" + n);
+                if (idx < 0 && o != null && n.IndexOf("cubism", System.StringComparison.OrdinalIgnoreCase) >= 0) idx = i;
+            }
+            var t = System.Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            if (t == null) { Debug.Log("[Live2D] UniversalAdditionalCameraData が見つかりません"); return; }
+            var data = cam.GetComponent(t) ?? cam.gameObject.AddComponent(t);
+            if (idx >= 0) t.GetMethod("SetRenderer", new[] { typeof(int) })?.Invoke(data, new object[] { idx });
+            Debug.Log($"[Live2D] 使っている URP 設定={rp.name} / レンダラー一覧=[{string.Join(", ", names)}] / Live2D のカメラに選んだ番号={(idx >= 0 ? idx.ToString() : "なし（Cubism という名前のレンダラーが一覧にありません）")}");
+        }
+        catch (System.Exception e) { Debug.LogWarning("[Live2D] レンダラーの選択に失敗：" + (e.InnerException != null ? e.InnerException.Message : e.Message)); }
+    }
+
     /// <summary>映らないときの調査用：描画方式・シェーダー・マテリアルの状態をまとめた文字列</summary>
     string DescribeLive2D()
     {
@@ -1316,6 +1359,14 @@ public class RushModeScreen : MonoBehaviour
         {
             var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
             sb.Append("描画方式=").Append(rp != null ? rp.GetType().Name + "(" + rp.name + ")" : "Built-in");
+            sb.Append(" / 画質レベル=").Append(QualitySettings.GetQualityLevel()).Append("(").Append(QualitySettings.names[QualitySettings.GetQualityLevel()]).Append(")");
+            sb.Append(" / 画質ごとのURP設定=[");
+            for (int q = 0; q < QualitySettings.names.Length; q++)
+            {
+                var qa = QualitySettings.GetRenderPipelineAssetAt(q);
+                sb.Append(q).Append(":").Append(qa != null ? qa.name : "なし(Graphicsの既定)").Append(q < QualitySettings.names.Length - 1 ? ", " : "");
+            }
+            sb.Append("]");
             sb.Append(" / API=").Append(SystemInfo.graphicsDeviceType);
             sb.Append(" / 色空間=").Append(QualitySettings.activeColorSpace);
             var rs = live2dModel.GetComponentsInChildren<Renderer>(true);
@@ -1387,6 +1438,7 @@ public class RushModeScreen : MonoBehaviour
         live2dCamera.nearClipPlane = 0.01f;
         live2dCamera.depth = -100;
         live2dCamera.targetTexture = live2dTexture;
+        SelectCubismRenderer(live2dCamera);
         FrameLive2DCamera(b);
 
         // 女の子の絵の位置に貼る
@@ -1396,12 +1448,109 @@ public class RushModeScreen : MonoBehaviour
         live2dView.texture = live2dTexture;
         live2dView.raycastTarget = false;
 
+        SetupLive2DDamage();   // ダメージのアニメーション（Live2D Damage Clip があれば）
         if (Application.isPlaying) StartCoroutine(Live2DFitRoutine(live2dToken, measured));   // 写っているのを確かめてから、元の絵を隠す
         else HideOriginalFigure();                                                            // 非再生中のプレビューは、従来どおり
     }
 
+    // ---- Live2D のダメージアニメーション（Playables：Live2D の元の動きに、Animation Clip を重ねる） ----
+    PlayableGraph l2dGraph;
+    AnimationLayerMixerPlayable l2dMixer;
+    readonly AnimationClipPlayable[] l2dClipPlayables = new AnimationClipPlayable[5];   // 0 左腕 / 1 右腕 / 2 左足 / 3 右足 / 4 共通
+    readonly int[] l2dInput = { -1, -1, -1, -1, -1 };                                   // 各クリップが入っているミキサーの入力番号（-1 = クリップなし）
+    readonly AnimationClip[] l2dClips = new AnimationClip[5];
+    int l2dActive = -1;
+    float l2dDamageT = -1f, l2dDamageLen;
+
+    int SlotOf(Limb limb) => limb == leftArm ? 0 : limb == rightArm ? 1 : limb == leftLeg ? 2 : limb == rightLeg ? 3 : 4;
+
+    void SetupLive2DDamage()
+    {
+        DestroyLive2DDamage();
+        if (live2dModel == null || !Application.isPlaying) return;
+        l2dClips[0] = live2dDamageClipLeftArm; l2dClips[1] = live2dDamageClipRightArm;
+        l2dClips[2] = live2dDamageClipLeftLeg; l2dClips[3] = live2dDamageClipRightLeg;
+        l2dClips[4] = live2dDamageClip;
+        bool any = false;
+        foreach (var c in l2dClips) if (c != null) any = true;
+        if (!any) return;
+        try
+        {
+            var anim = live2dModel.GetComponentInChildren<Animator>(true);
+            if (anim == null) { Debug.LogWarning("[Live2D] ダメージのアニメーション：Live2D に Animator がありません"); return; }
+            l2dGraph = PlayableGraph.Create("Live2DDamage");
+            l2dGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+            var output = AnimationPlayableOutput.Create(l2dGraph, "Live2DDamageOut", anim);
+            bool hasCtrl = anim.runtimeAnimatorController != null;
+            int clipCount = 0;
+            foreach (var c in l2dClips) if (c != null) clipCount++;
+            l2dMixer = AnimationLayerMixerPlayable.Create(l2dGraph, clipCount + (hasCtrl ? 1 : 0));
+            int next = 0;
+            if (hasCtrl)
+            {
+                var ctrl = AnimatorControllerPlayable.Create(l2dGraph, anim.runtimeAnimatorController);   // 今までの動き（Animator Controller）はそのまま
+                l2dGraph.Connect(ctrl, 0, l2dMixer, next);
+                l2dMixer.SetInputWeight(next, 1f);
+                next++;
+            }
+            var names = new List<string>();
+            for (int k = 0; k < l2dClips.Length; k++)
+            {
+                if (l2dClips[k] == null) continue;
+                l2dClipPlayables[k] = AnimationClipPlayable.Create(l2dGraph, l2dClips[k]);
+                l2dClipPlayables[k].Pause();
+                l2dGraph.Connect(l2dClipPlayables[k], 0, l2dMixer, next);
+                l2dMixer.SetInputWeight(next, 0f);
+                l2dInput[k] = next++;
+                names.Add((k < 4 ? new[] { "左腕", "右腕", "左足", "右足" }[k] : "共通") + "=" + l2dClips[k].name);
+            }
+            output.SetSourcePlayable(l2dMixer);
+            l2dGraph.Play();
+            l2dDamageT = -1f; l2dActive = -1;
+            Debug.Log("[Live2D] ダメージのアニメーションを準備しました：" + string.Join(" / ", names));
+        }
+        catch (System.Exception e) { Debug.LogWarning("[Live2D] ダメージのアニメーションの準備に失敗：" + e.Message); DestroyLive2DDamage(); }
+    }
+
+    void DestroyLive2DDamage()
+    {
+        if (l2dGraph.IsValid()) l2dGraph.Destroy();
+        l2dDamageT = -1f; l2dActive = -1;
+        for (int k = 0; k < l2dInput.Length; k++) l2dInput[k] = -1;
+    }
+
+    /// <summary>ダメージを受けたとき：その部位のクリップ（無ければ共通のクリップ）を頭から再生する（再生中なら、やり直す）</summary>
+    void PlayLive2DDamage(Limb limb)
+    {
+        if (!l2dGraph.IsValid()) return;
+        int slot = SlotOf(limb);
+        if (l2dInput[slot] < 0) slot = 4;   // その部位のクリップが無ければ共通
+        if (l2dInput[slot] < 0) return;     // 共通も無ければ何もしない
+        if (l2dActive >= 0 && l2dActive != slot) { l2dMixer.SetInputWeight(l2dInput[l2dActive], 0f); l2dClipPlayables[l2dActive].Pause(); }
+        float sp = Mathf.Max(0.05f, live2dDamageSpeed);
+        l2dActive = slot;
+        l2dClipPlayables[slot].SetTime(0d);
+        l2dClipPlayables[slot].SetSpeed(sp);
+        l2dClipPlayables[slot].Play();
+        l2dDamageLen = l2dClips[slot].length / sp;
+        l2dDamageT = 0f;
+    }
+
+    void UpdateLive2DDamage()
+    {
+        if (!l2dGraph.IsValid() || l2dActive < 0 || l2dDamageT < 0f) return;
+        l2dDamageT += Time.deltaTime;
+        float fin = Mathf.Max(0.001f, live2dDamageFadeIn), fout = Mathf.Max(0.001f, live2dDamageFadeOut);
+        float w;
+        if (l2dDamageT >= l2dDamageLen) { w = 0f; l2dDamageT = -1f; l2dClipPlayables[l2dActive].Pause(); }
+        else w = Mathf.Clamp01(Mathf.Min(l2dDamageT / fin, (l2dDamageLen - l2dDamageT) / fout));
+        l2dMixer.SetInputWeight(l2dInput[l2dActive], w);
+        if (l2dDamageT < 0f) l2dActive = -1;
+    }
+
     void ReleaseLive2DView()
     {
+        DestroyLive2DDamage();
         if (live2dCamera != null) live2dCamera.targetTexture = null;
         if (live2dTexture != null)
         {
@@ -1872,7 +2021,7 @@ public class RushModeScreen : MonoBehaviour
         rushSpawner.StopWhenEmpty = clearWhenNodesExhausted;
         bool allOut = false;
 
-        while (timeLeft > 0f && !allOut)
+        while (timeLeft > 0f && !allOut)   // 時間（Rush Seconds）が 0 になるか、ノードを出し切ったら終わり
         {
             if (CurrentPhase == Phase.GameOver) yield break;
             if (freeze) { yield return null; continue; }   // 欠損ズーム演出中は時間も出現も止める
@@ -2954,6 +3103,7 @@ public class RushModeScreen : MonoBehaviour
         TriggerCollectBg(bad, limb);   // 背景演出：成功 = 明るく / 失敗 = 部位ごとの赤
         PlayLimbHit(limb, bad, damage);   // 四肢の演出：良性 = 光と波紋 / 悪性 = 赤い波紋・ダメージの文字・花びら・ノイズ
 
+        if (damage > 0f) PlayLive2DDamage(limb);   // Live2D にダメージのアニメーション
         if (damage > 0f) Damage(limb, damage);   // 最後に（欠損 → ゲームオーバーでもログが残るように）
     }
 
@@ -3461,7 +3611,7 @@ public class RushModeScreen : MonoBehaviour
     void UpdateStatus()
     {
         if (statusText == null) return;
-        timerText.text = CurrentPhase == Phase.Route ? $"残り {timeLeft:0.0}" : "残り --.-";
+        timerText.text = CurrentPhase == Phase.Route ? $"残り {timeLeft:0.0}" : "残り --.-";   // Rush Seconds から減っていく
         timerText.color = CurrentPhase == Phase.Route && timeLeft <= 10f ? InvalidCol : Color.white;
 
         string phase = CurrentPhase switch
