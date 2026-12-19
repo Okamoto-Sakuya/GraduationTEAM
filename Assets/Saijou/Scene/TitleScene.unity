@@ -228,8 +228,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -5.9682, y: -24}
-  m_SizeDelta: {x: 1934, y: 1064.0221}
+  m_AnchoredPosition: {x: 618, y: -122.21}
+  m_SizeDelta: {x: 242.61, y: 244.4143}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &72775454
 MonoBehaviour:
@@ -971,11 +971,11 @@ PrefabInstance:
       objectReference: {fileID: 1850913879}
     - target: {fileID: 2724374721544399819, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
       propertyPath: m_AnchorMax.x
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 2724374721544399819, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
       propertyPath: m_AnchorMax.y
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 2795591451323023917, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
       propertyPath: m_Pivot.x
@@ -1033,6 +1033,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: OptionManager
       objectReference: {fileID: 0}
+    - target: {fileID: 5807775250239282099, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 6072685706187772611, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
       propertyPath: m_AnchoredPosition.x
       value: 668
@@ -1043,15 +1047,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7562548990398007867, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
       propertyPath: m_AnchorMax.x
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 7562548990398007867, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
       propertyPath: m_AnchorMax.y
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 7562548990398007867, guid: a7f1db7c8858eca4db266c7db724e9dd, type: 3}
       propertyPath: m_AnchorMin.x
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -2747,6 +2751,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: Cursor
       objectReference: {fileID: 0}
+    - target: {fileID: 277631756752299297, guid: d8d607b218d0a7e45abf6f8088e2ba7d, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5082441648920561396, guid: d8d607b218d0a7e45abf6f8088e2ba7d, type: 3}
       propertyPath: canvas
       value: 
@@ -3274,7 +3282,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &1084227009
 RectTransform:
   m_ObjectHideFlags: 0
@@ -3424,6 +3432,10 @@ PrefabInstance:
     - target: {fileID: 6268780753870957292, guid: af0c762b65e29924c84ee73381f6127d, type: 3}
       propertyPath: m_Name
       value: OpenButton
+      objectReference: {fileID: 0}
+    - target: {fileID: 6268780753870957292, guid: af0c762b65e29924c84ee73381f6127d, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6734251225784626385, guid: af0c762b65e29924c84ee73381f6127d, type: 3}
       propertyPath: m_Pivot.x
@@ -4753,8 +4765,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -9.3182, y: -67.49997}
-  m_SizeDelta: {x: 1927.3, y: 945}
+  m_AnchoredPosition: {x: -146, y: -33.135986}
+  m_SizeDelta: {x: 974.7834, y: 546.272}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1940042894
 MonoBehaviour:
